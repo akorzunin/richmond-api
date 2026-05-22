@@ -5,6 +5,7 @@
     project_dir: "/srv/deploy/richmond"
     COMPOSE_CHANGED: "0"
     MIGRATIONS_CHANGED: "0"
+    MIGRATIONS_TAG: ""
 
   tasks:
     - name: Create deploy dir
@@ -38,11 +39,11 @@
       when: MIGRATIONS_CHANGED | bool
       ansible.builtin.command:
         cmd: >-
-          docker run --rm --network=richmond-api_default
+          docker run --rm --pull always --network=richmond-api_default
           -e GOOSE_DRIVER=postgres
           -e GOOSE_MIGRATION_DIR=/migrations
           -e GOOSE_DBSTRING=postgres://{{ AUTH_USER }}:{{ AUTH_PASS }}@postgres:5432/main
-          ghcr.io/akorzunin/richmond-api:migrations-runner
+          ghcr.io/akorzunin/richmond-api:migrations-runner-{{ MIGRATIONS_TAG }}
       register: out
       changed_when: out.rc == 0
 

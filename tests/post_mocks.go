@@ -207,17 +207,36 @@ func (m *MockPostQuerier) GetFilesByPostID(
 	return result, nil
 }
 
-// MockS3Uploader implements post.S3Uploader interface for testing
+// MockS3Uploader implements fileutil.S3Uploader interface for testing
 type MockS3Uploader struct {
-	UploadFunc func(key string, data []byte) (*minio.UploadInfo, error)
+	UploadFunc   func(key string, data []byte) (*minio.UploadInfo, error)
+	DeleteFunc   func(ctx context.Context, key string) error
+	EndpointFunc func() string
 }
 
-func (m *MockS3Uploader) Upload(key string, data []byte) (*minio.UploadInfo, error) {
+func (m *MockS3Uploader) Upload(
+	key string,
+	data []byte,
+) (*minio.UploadInfo, error) {
 	if m.UploadFunc != nil {
 		return m.UploadFunc(key, data)
 	}
 	// Default no-op behavior
 	return &minio.UploadInfo{Key: key}, nil
+}
+
+func (m *MockS3Uploader) Delete(ctx context.Context, key string) error {
+	if m.DeleteFunc != nil {
+		return m.DeleteFunc(ctx, key)
+	}
+	return nil
+}
+
+func (m *MockS3Uploader) Endpoint() string {
+	if m.EndpointFunc != nil {
+		return m.EndpointFunc()
+	}
+	return "localhost:9000"
 }
 
 // NewMockS3Uploader creates a new MockS3Uploader for testing
@@ -234,6 +253,9 @@ func MockS3UploaderWithError(err error) *MockS3Uploader {
 	return &MockS3Uploader{
 		UploadFunc: func(key string, data []byte) (*minio.UploadInfo, error) {
 			return nil, err
+		},
+		DeleteFunc: func(ctx context.Context, key string) error {
+			return err
 		},
 	}
 }

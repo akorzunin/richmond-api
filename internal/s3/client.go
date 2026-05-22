@@ -45,3 +45,7 @@ func (s *S3Adapter) Download(key string) ([]byte, error) {
 func (s *S3Adapter) Endpoint() string {
 	return s.Client.EndpointURL().Host
 }
+
+func (s *S3Adapter) Delete(ctx context.Context, key string) error {
+	return s.Client.RemoveObject(ctx, s.Bucket, key, minio.RemoveObjectOptions{})
+}

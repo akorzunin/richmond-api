@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/minio/minio-go/v7"
 
 	e "richmond-api/internal/api/errors"
 	"richmond-api/internal/api/fileutil"
@@ -29,16 +29,10 @@ type Querier interface {
 	GetFilesByPostID(ctx context.Context, postID pgtype.Int4) ([]db.File, error)
 }
 
-// S3Uploader defines the interface for uploading files to S3
-// This is an alias to fileutil.Uploader interface
-type S3Uploader interface {
-	Upload(key string, data []byte) (*minio.UploadInfo, error)
-}
-
 // PostHandler handles post-related API endpoints
 type PostHandler struct {
 	queries       Querier
-	s3            S3Uploader
+	s3            fileutil.S3Uploader
 	bucket        string
 	fileProcessor *fileutil.FileProcessor
 }
@@ -46,7 +40,7 @@ type PostHandler struct {
 // NewPostHandler creates a new PostHandler
 func NewPostHandler(
 	queries Querier,
-	s3 S3Uploader,
+	s3 fileutil.S3Uploader,
 	bucket string,
 ) *PostHandler {
 	fp := fileutil.NewFileProcessor(s3, bucket, "post/")
@@ -540,13 +534,29 @@ func (h *PostHandler) DeletePost(c *gin.Context) {
 		return
 	}
 
-	// Delete post
-	if _, err := h.queries.DeletePost(ctx, db.DeletePostParams{
+	// Fetch file keys before cascade delete removes them from DB
+	files, err := h.queries.GetFilesByPostID(ctx, pgtype.Int4{Int32: post.PostID, Valid: true})
+	if err != nil {
+		slog.Error("failed to get files for post before deletion", "post_id", post.PostID, "error", err)
+	}
+
+	_, err = h.queries.DeletePost(ctx, db.DeletePostParams{
 		PostID: post.PostID,
 		UserID: userID,
-	}); err != nil {
+	})
+	if err != nil {
+		slog.Error("failed to delete post", "post_id", post.PostID, "error", err)
 		e.InternalError(c, "failed to delete post")
 		return
+	}
+
+	// Clean up S3 objects - best effort, don't fail if S3 deletion errors
+	if h.s3 != nil {
+		for _, file := range files {
+			if err := h.s3.Delete(ctx, file.Key); err != nil {
+				slog.Error("failed to delete S3 object", "key", file.Key, "error", err)
+			}
+		}
 	}
 
 	c.Status(http.StatusNoContent)

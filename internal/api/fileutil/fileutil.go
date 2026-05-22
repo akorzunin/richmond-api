@@ -1,6 +1,7 @@
 package fileutil
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -141,4 +142,5 @@ func detectImageType(file *multipart.FileHeader) (string, error) {
 type S3Uploader interface {
 	Upload(key string, data []byte) (*minio.UploadInfo, error)
 	Endpoint() string
+	Delete(ctx context.Context, key string) error
 }

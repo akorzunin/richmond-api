@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 	"github.com/minio/minio-go/v7"
 	swaggerFiles "github.com/swaggo/files"
@@ -88,7 +90,7 @@ func main() {
 	r.Run(":8080")
 }
 
-// postS3Adapter adapts *s3.S3Adapter to post.S3Uploader
+// postS3Adapter adapts *s3.S3Adapter to fileutil.S3Uploader
 // Returns *minio.UploadInfo to satisfy fileutil.Uploader interface
 type postS3Adapter struct {
 	Adapter *s3.S3Adapter
@@ -98,8 +100,15 @@ func (a *postS3Adapter) Upload(key string, data []byte) (*minio.UploadInfo, erro
 	return a.Adapter.Upload(key, data)
 }
 
-// catS3Adapter adapts *s3.S3Adapter to cat.S3Uploader
-// Returns *minio.UploadInfo to satisfy fileutil.Uploader interface
+func (a *postS3Adapter) Endpoint() string {
+	return a.Adapter.Endpoint()
+}
+
+func (a *postS3Adapter) Delete(ctx context.Context, key string) error {
+	return a.Adapter.Delete(ctx, key)
+}
+
+// catS3Adapter adapts *s3.S3Adapter to fileutil.S3Uploader
 type catS3Adapter struct {
 	Adapter *s3.S3Adapter
 }
@@ -110,4 +119,8 @@ func (a *catS3Adapter) Upload(key string, data []byte) (*minio.UploadInfo, error
 
 func (a *catS3Adapter) Endpoint() string {
 	return a.Adapter.Endpoint()
+}
+
+func (a *catS3Adapter) Delete(ctx context.Context, key string) error {
+	return a.Adapter.Delete(ctx, key)
 }

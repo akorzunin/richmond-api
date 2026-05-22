@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"context"
+
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
@@ -32,4 +34,9 @@ func (m *MockS3Adapter) Upload(
 	data []byte,
 ) (*minio.UploadInfo, error) {
 	return nil, nil
+}
+
+// Delete is a no-op for testing
+func (m *MockS3Adapter) Delete(ctx context.Context, key string) error {
+	return nil
 }

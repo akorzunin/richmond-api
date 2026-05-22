@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/minio/minio-go/v7"
 
 	e "richmond-api/internal/api/errors"
 	"richmond-api/internal/api/fileutil"
@@ -83,17 +83,10 @@ type ListCatsResponse struct {
 	Total  int32         `json:"total"`
 }
 
-// S3Uploader defines the interface for uploading files to S3 (original cat.go interface)
-// Note: cat.go uses a different return type (*minio.UploadInfo)
-type S3Uploader interface {
-	Upload(key string, data []byte) (*minio.UploadInfo, error)
-	Endpoint() string
-}
-
 type CatHandler struct {
 	queries       Querier
 	db            tx.Pool
-	s3            S3Uploader
+	s3            fileutil.S3Uploader
 	bucket        string
 	fileProcessor *fileutil.FileProcessor
 }
@@ -101,7 +94,7 @@ type CatHandler struct {
 func NewCatHandler(
 	queries Querier,
 	db tx.Pool,
-	s3Adapter S3Uploader,
+	s3Adapter fileutil.S3Uploader,
 	bucket string,
 ) *CatHandler {
 	fp := fileutil.NewFileProcessor(
@@ -708,13 +701,30 @@ func (h *CatHandler) DeleteCat(c *gin.Context) {
 		return
 	}
 
-	// Delete cat
-	if err := h.queries.DeleteCat(ctx, db.DeleteCatParams{
+	// Fetch file keys before cascade delete removes them from DB
+	files, err := h.queries.GetFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true})
+	if err != nil {
+		slog.Error("failed to get files for cat before deletion", "cat_id", cat.CatID, "error", err)
+		// Don't abort - files may not exist, proceed with deletion
+	}
+
+	err = h.queries.DeleteCat(ctx, db.DeleteCatParams{
 		CatID:  cat.CatID,
 		UserID: userID,
-	}); err != nil {
-		e.InternalError(c, "failed to delete cat: "+err.Error())
+	})
+	if err != nil {
+		slog.Error("failed to delete cat", "cat_id", cat.CatID, "error", err)
+		e.InternalError(c, "failed to delete cat")
 		return
+	}
+
+	// Clean up S3 objects - best effort, don't fail if S3 deletion errors
+	if h.s3 != nil {
+		for _, file := range files {
+			if err := h.s3.Delete(ctx, file.Key); err != nil {
+				slog.Error("failed to delete S3 object", "key", file.Key, "error", err)
+			}
+		}
 	}
 
 	c.Status(http.StatusNoContent)
