@@ -3,9 +3,9 @@
   become: false
   vars:
     project_dir: "/srv/deploy/richmond"
-    COMPOSE_CHANGED: "0"
-    MIGRATIONS_CHANGED: "0"
-    MIGRATIONS_TAG: ""
+    compose_changed: "0"
+    migrations_changed: "0"
+    migrations_tag: ""
 
   tasks:
     - name: Create deploy dir
@@ -25,7 +25,7 @@
         mode: "0644"
 
     - name: Deploy rustfs and postgres
-      when: COMPOSE_CHANGED | bool
+      when: compose_changed | bool
       ansible.builtin.command:
         cmd: docker compose up -d rustfs postgres
         chdir: "{{ project_dir }}"
@@ -36,14 +36,14 @@
       changed_when: out.rc != 0
 
     - name: Run migrations
-      when: MIGRATIONS_CHANGED | bool
+      when: migrations_changed | bool
       ansible.builtin.command:
         cmd: >-
           docker run --rm --pull always --network=richmond-api_default
           -e GOOSE_DRIVER=postgres
           -e GOOSE_MIGRATION_DIR=/migrations
           -e GOOSE_DBSTRING=postgres://{{ AUTH_USER }}:{{ AUTH_PASS }}@postgres:5432/main
-          ghcr.io/akorzunin/richmond-api:migrations-runner-{{ MIGRATIONS_TAG }}
+          ghcr.io/akorzunin/richmond-api:migrations-runner-{{ migrations_tag }}
       register: out
       changed_when: out.rc == 0
 

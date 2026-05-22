@@ -132,10 +132,10 @@ jobs:
             --limit ${{ vars.SERVER_GROUP }}
             --verbose
             --extra-vars "
-            COMPOSE_CHANGED=${{ needs.build.outputs.compose-changed }}
-            MIGRATIONS_CHANGED=${{ needs.build.outputs.migrations-changed }}
+            compose_changed=${{ needs.build.outputs.compose-changed }}
+            migrations_changed=${{ needs.build.outputs.migrations-changed }}
+            migrations_tag=${{ steps.vars.outputs.sha_short }}
             IMAGE_TAG=${{ steps.vars.outputs.sha_short }}
-            MIGRATIONS_TAG=${{ steps.vars.outputs.sha_short }}
             AUTH_USER=${{ secrets.AUTH_USER }}
             AUTH_PASS=${{ secrets.AUTH_PASS }}
             "
