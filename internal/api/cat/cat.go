@@ -713,7 +713,7 @@ func (h *CatHandler) DeleteCat(c *gin.Context) {
 		CatID:  cat.CatID,
 		UserID: userID,
 	}); err != nil {
-		e.InternalError(c, "failed to delete cat")
+		e.InternalError(c, "failed to delete cat: "+err.Error())
 		return
 	}
 
