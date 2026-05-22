@@ -45,7 +45,7 @@ type AppConfig struct {
 func NewS3Config() (*S3Config, error) {
 	godotenv.Load("../.env")
 	_s3 := &S3Config{
-		Endpoint:  getEnv("S3_ENDPOINT", "localhost:9900"),
+		Endpoint:  getEnv("S3_ADDRESS", "localhost:9900"),
 		AccessKey: getEnv("S3_ACCESS_KEY", "admin"),
 		SecretKey: getEnv("S3_SECRET_KEY", "admin"),
 		UseSSL:    getEnv("S3_USE_SSL", "false") == "true",
