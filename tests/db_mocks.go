@@ -56,6 +56,7 @@ func (m *MockQuerier) UpdateCat(
 			m.cats[i].Breed = arg.Breed
 			m.cats[i].Weight = arg.Weight
 			m.cats[i].Habits = arg.Habits
+			m.cats[i].Description = arg.Description
 			return m.cats[i], nil
 		}
 	}

@@ -14,17 +14,19 @@ const TestCat string = `{
 	"birthDate": "2023-01-15",
 	"breed": "Tabby",
 	"habits": "Sleeping",
+	"description": "A friendly tabby cat",
 	"weight": 4.5
 }`
 
 var TestCatWhiskers = db.Cat{
-	UserID:    1,
-	CatID:     1,
-	Name:      "Whiskers",
-	BirthDate: pgtype.Date{Time: time.Date(2023, 1, 15, 0, 0, 0, 0, time.UTC)},
-	Breed:     "Tabby",
-	Weight:    4.5,
-	Habits:    "Sleeping",
+	UserID:      1,
+	CatID:       1,
+	Name:        "Whiskers",
+	BirthDate:   pgtype.Date{Time: time.Date(2023, 1, 15, 0, 0, 0, 0, time.UTC)},
+	Breed:       "Tabby",
+	Weight:      4.5,
+	Habits:      "Sleeping",
+	Description: "A friendly tabby cat",
 }
 
 var TestCatMittens = db.Cat{
@@ -36,8 +38,9 @@ var TestCatMittens = db.Cat{
 		Time:  time.Date(2022, 6, 20, 0, 0, 0, 0, time.UTC),
 		Valid: true,
 	},
-	Weight: 3.8,
-	Habits: "Playing",
+	Weight:      3.8,
+	Habits:      "Playing",
+	Description: "A playful Siamese cat",
 }
 
 // CreateCat implements Querier

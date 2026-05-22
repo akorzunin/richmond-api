@@ -2,8 +2,8 @@
 SELECT * FROM cats WHERE cat_id = $1;
 
 -- name: CreateCat :one
-INSERT INTO cats (user_id, name, birth_date, breed, weight, habits)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO cats (user_id, name, birth_date, breed, weight, habits, description)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: ListCats :many
@@ -16,8 +16,9 @@ SET name = COALESCE($2, name),
     breed = COALESCE($4, breed),
     weight = COALESCE($5, weight),
     habits = COALESCE($6, habits),
+    description = COALESCE($7, description),
     updated_at = NOW()
-WHERE cat_id = $1 AND user_id = $7
+WHERE cat_id = $1 AND user_id = $8
 RETURNING *;
 
 -- name: DeleteCat :exec

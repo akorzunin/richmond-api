@@ -12,18 +12,19 @@ import (
 )
 
 const createCat = `-- name: CreateCat :one
-INSERT INTO cats (user_id, name, birth_date, breed, weight, habits)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at
+INSERT INTO cats (user_id, name, birth_date, breed, weight, habits, description)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description
 `
 
 type CreateCatParams struct {
-	UserID    int32       `json:"user_id"`
-	Name      string      `json:"name"`
-	BirthDate pgtype.Date `json:"birth_date"`
-	Breed     string      `json:"breed"`
-	Weight    float64     `json:"weight"`
-	Habits    string      `json:"habits"`
+	UserID      int32       `json:"user_id"`
+	Name        string      `json:"name"`
+	BirthDate   pgtype.Date `json:"birth_date"`
+	Breed       string      `json:"breed"`
+	Weight      float64     `json:"weight"`
+	Habits      string      `json:"habits"`
+	Description string      `json:"description"`
 }
 
 func (q *Queries) CreateCat(ctx context.Context, arg CreateCatParams) (Cat, error) {
@@ -34,6 +35,7 @@ func (q *Queries) CreateCat(ctx context.Context, arg CreateCatParams) (Cat, erro
 		arg.Breed,
 		arg.Weight,
 		arg.Habits,
+		arg.Description,
 	)
 	var i Cat
 	err := row.Scan(
@@ -46,6 +48,7 @@ func (q *Queries) CreateCat(ctx context.Context, arg CreateCatParams) (Cat, erro
 		&i.Habits,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Description,
 	)
 	return i, err
 }
@@ -65,7 +68,7 @@ func (q *Queries) DeleteCat(ctx context.Context, arg DeleteCatParams) error {
 }
 
 const getCatByID = `-- name: GetCatByID :one
-SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at FROM cats WHERE cat_id = $1
+SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description FROM cats WHERE cat_id = $1
 `
 
 func (q *Queries) GetCatByID(ctx context.Context, catID int32) (Cat, error) {
@@ -81,12 +84,13 @@ func (q *Queries) GetCatByID(ctx context.Context, catID int32) (Cat, error) {
 		&i.Habits,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Description,
 	)
 	return i, err
 }
 
 const listCats = `-- name: ListCats :many
-SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2
+SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2
 `
 
 type ListCatsParams struct {
@@ -113,6 +117,7 @@ func (q *Queries) ListCats(ctx context.Context, arg ListCatsParams) ([]Cat, erro
 			&i.Habits,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Description,
 		); err != nil {
 			return nil, err
 		}
@@ -131,19 +136,21 @@ SET name = COALESCE($2, name),
     breed = COALESCE($4, breed),
     weight = COALESCE($5, weight),
     habits = COALESCE($6, habits),
+    description = COALESCE($7, description),
     updated_at = NOW()
-WHERE cat_id = $1 AND user_id = $7
-RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at
+WHERE cat_id = $1 AND user_id = $8
+RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description
 `
 
 type UpdateCatParams struct {
-	CatID     int32       `json:"cat_id"`
-	Name      string      `json:"name"`
-	BirthDate pgtype.Date `json:"birth_date"`
-	Breed     string      `json:"breed"`
-	Weight    float64     `json:"weight"`
-	Habits    string      `json:"habits"`
-	UserID    int32       `json:"user_id"`
+	CatID       int32       `json:"cat_id"`
+	Name        string      `json:"name"`
+	BirthDate   pgtype.Date `json:"birth_date"`
+	Breed       string      `json:"breed"`
+	Weight      float64     `json:"weight"`
+	Habits      string      `json:"habits"`
+	Description string      `json:"description"`
+	UserID      int32       `json:"user_id"`
 }
 
 func (q *Queries) UpdateCat(ctx context.Context, arg UpdateCatParams) (Cat, error) {
@@ -154,6 +161,7 @@ func (q *Queries) UpdateCat(ctx context.Context, arg UpdateCatParams) (Cat, erro
 		arg.Breed,
 		arg.Weight,
 		arg.Habits,
+		arg.Description,
 		arg.UserID,
 	)
 	var i Cat
@@ -167,6 +175,7 @@ func (q *Queries) UpdateCat(ctx context.Context, arg UpdateCatParams) (Cat, erro
 		&i.Habits,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Description,
 	)
 	return i, err
 }

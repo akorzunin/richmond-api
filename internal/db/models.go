@@ -23,6 +23,8 @@ type Cat struct {
 	Habits    string           `json:"habits"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	// Description of cat
+	Description string `json:"description"`
 }
 
 type File struct {

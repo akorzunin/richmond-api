@@ -38,11 +38,12 @@ type FileMetadata = fileutil.FileMetadata
 
 // CreateCatRequest represents the JSON data for creating a cat
 type CreateCatRequest struct {
-	Name      string  `json:"name"`
-	BirthDate string  `json:"birthDate"`
-	Breed     string  `json:"breed"`
-	Habits    string  `json:"habits"`
-	Weight    float64 `json:"weight"`
+	Name        string  `json:"name"`
+	BirthDate   string  `json:"birthDate"`
+	Breed       string  `json:"breed"`
+	Habits      string  `json:"habits"`
+	Description string  `json:"description"`
+	Weight      float64 `json:"weight"`
 }
 
 // CreateCatResponse represents the response after creating a cat
@@ -61,6 +62,7 @@ type CatResponse struct {
 	Breed         string         `json:"breed"`
 	Weight        float64        `json:"weight"`
 	Habits        string         `json:"habits"`
+	Description   string         `json:"description"`
 	CreatedAt     string         `json:"createdAt"`
 	TitlePhoto    FileMetadata   `json:"titlePhoto"`
 	GalleryPhotos []FileMetadata `json:"galleryPhotos"`
@@ -68,11 +70,12 @@ type CatResponse struct {
 
 // UpdateCatRequest represents the JSON data for updating a cat (all fields optional)
 type UpdateCatRequest struct {
-	Name      *string  `json:"name,omitempty"`
-	BirthDate *string  `json:"birthDate,omitempty"`
-	Breed     *string  `json:"breed,omitempty"`
-	Habits    *string  `json:"habits,omitempty"`
-	Weight    *float64 `json:"weight,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	BirthDate   *string  `json:"birthDate,omitempty"`
+	Breed       *string  `json:"breed,omitempty"`
+	Habits      *string  `json:"habits,omitempty"`
+	Description *string  `json:"description,omitempty"`
+	Weight      *float64 `json:"weight,omitempty"`
 }
 
 // ListCatsResponse represents the response for listing cats
@@ -158,6 +161,7 @@ func catResponseFromDB(cat db.Cat, files []db.File) CatResponse {
 		Breed:         cat.Breed,
 		Weight:        cat.Weight,
 		Habits:        cat.Habits,
+		Description:   cat.Description,
 		CreatedAt:     createdAt,
 		TitlePhoto:    titlePhoto,
 		GalleryPhotos: galleryPhotos,
@@ -218,6 +222,13 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 		c.JSON(
 			http.StatusBadRequest,
 			e.ErrorResponse{Error: "name is required"},
+		)
+		return
+	}
+	if strings.TrimSpace(req.Description) == "" {
+		c.JSON(
+			http.StatusBadRequest,
+			e.ErrorResponse{Error: "description is required"},
 		)
 		return
 	}
@@ -359,12 +370,13 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 
 	// Create cat record
 	cat, err := txQueries.CreateCat(ctx, db.CreateCatParams{
-		UserID:    userID,
-		Name:      req.Name,
-		BirthDate: birthDate,
-		Breed:     req.Breed,
-		Weight:    req.Weight,
-		Habits:    req.Habits,
+		UserID:      userID,
+		Name:        req.Name,
+		BirthDate:   birthDate,
+		Breed:       req.Breed,
+		Weight:      req.Weight,
+		Habits:      req.Habits,
+		Description: req.Description,
 	})
 	if err != nil {
 		tx.Rollback(ctx)
@@ -603,13 +615,14 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 
 	// Build update params - always set all fields, COALESCE in SQL keeps existing values for nulls
 	updateParams := db.UpdateCatParams{
-		CatID:     cat.CatID,
-		UserID:    cat.UserID,
-		Name:      cat.Name,
-		BirthDate: cat.BirthDate,
-		Breed:     cat.Breed,
-		Weight:    cat.Weight,
-		Habits:    cat.Habits,
+		CatID:       cat.CatID,
+		UserID:      cat.UserID,
+		Name:        cat.Name,
+		BirthDate:   cat.BirthDate,
+		Breed:       cat.Breed,
+		Weight:      cat.Weight,
+		Habits:      cat.Habits,
+		Description: cat.Description,
 	}
 
 	if req.Name != nil {
@@ -631,6 +644,17 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 	}
 	if req.Habits != nil {
 		updateParams.Habits = *req.Habits
+	}
+	if req.Description != nil {
+		description := strings.TrimSpace(*req.Description)
+		if description == "" {
+			c.JSON(
+				http.StatusBadRequest,
+				e.ErrorResponse{Error: "description cannot be empty"},
+			)
+			return
+		}
+		updateParams.Description = description
 	}
 	if req.Weight != nil {
 		updateParams.Weight = *req.Weight
