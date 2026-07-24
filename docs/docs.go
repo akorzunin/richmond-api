@@ -800,6 +800,9 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string"
                 },
+                "description": {
+                    "type": "string"
+                },
                 "galleryPhotos": {
                     "type": "array",
                     "items": {
@@ -830,6 +833,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "breed": {
+                    "type": "string"
+                },
+                "description": {
                     "type": "string"
                 },
                 "habits": {
@@ -910,6 +916,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "breed": {
+                    "type": "string"
+                },
+                "description": {
                     "type": "string"
                 },
                 "habits": {

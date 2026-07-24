@@ -792,6 +792,9 @@
                 "createdAt": {
                     "type": "string"
                 },
+                "description": {
+                    "type": "string"
+                },
                 "galleryPhotos": {
                     "type": "array",
                     "items": {
@@ -822,6 +825,9 @@
                     "type": "string"
                 },
                 "breed": {
+                    "type": "string"
+                },
+                "description": {
                     "type": "string"
                 },
                 "habits": {
@@ -902,6 +908,9 @@
                     "type": "string"
                 },
                 "breed": {
+                    "type": "string"
+                },
+                "description": {
                     "type": "string"
                 },
                 "habits": {
