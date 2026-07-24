@@ -54,7 +54,9 @@ func (q *Queries) CreateCat(ctx context.Context, arg CreateCatParams) (Cat, erro
 }
 
 const deleteCat = `-- name: DeleteCat :exec
-DELETE FROM cats WHERE cat_id = $1 AND user_id = $2
+DELETE FROM cats WHERE cat_id = $1 AND (
+    cats.user_id = $2 OR EXISTS (SELECT 1 FROM users WHERE users.user_id = $2 AND is_admin)
+)
 `
 
 type DeleteCatParams struct {
@@ -138,7 +140,9 @@ SET name = COALESCE($2, name),
     habits = COALESCE($6, habits),
     description = COALESCE($7, description),
     updated_at = NOW()
-WHERE cat_id = $1 AND user_id = $8
+WHERE cat_id = $1 AND (
+    cats.user_id = $8 OR EXISTS (SELECT 1 FROM users WHERE users.user_id = $8 AND is_admin)
+)
 RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description
 `
 

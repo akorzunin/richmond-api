@@ -42,7 +42,7 @@ go install github.com/pressly/goose/v3/cmd/goose@latest
 After adding/modifying endpoints, regenerate the OpenAPI spec:
 
 ```bash
-swag init --parseDependency --parseInternal
+swag init -g cmd/main.go --parseDependency --parseInternal
 ```
 
 This generates:
@@ -72,6 +72,16 @@ Run migrations on host
 ```bash
 GOOSE_DRIVER=postgres GOOSE_DBSTRING=postgres://${AUTH_USER}:${AUTH_PASS}@localhost:9903/main GOOSE_MIGRATION_DIR=./internal/db/schema ~/go/bin/goose up
 ```
+
+### Promote an administrator
+
+After the user has registered, run this with database access:
+
+```sql
+UPDATE users SET is_admin = TRUE WHERE user_name = 'admin@example.com';
+```
+
+Administrators can update or delete any cat or post. To revoke access, set `is_admin` to `FALSE`.
 
 ## License
 

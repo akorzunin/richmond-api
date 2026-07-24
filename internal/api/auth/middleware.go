@@ -18,6 +18,7 @@ const (
 
 type AuthQuerier interface {
 	GetSessionByToken(ctx context.Context, token string) (db.Session, error)
+	GetUserByID(ctx context.Context, userID int32) (db.User, error)
 }
 
 // Middleware validates Bearer tokens and sets user_id in context
@@ -46,7 +47,15 @@ func Middleware(queries AuthQuerier) gin.HandlerFunc {
 			return
 		}
 
+		user, err := queries.GetUserByID(c.Request.Context(), session.UserID)
+		if err != nil {
+			errors.Unauthorized(c, ErrInvalidOrExpiredToken)
+			c.Abort()
+			return
+		}
+
 		c.Set("user_id", session.UserID)
+		c.Set("is_admin", user.IsAdmin)
 		c.Next()
 	}
 }

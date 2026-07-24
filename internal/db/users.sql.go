@@ -12,7 +12,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (user_name, user_pass)
 VALUES ($1, $2)
-RETURNING user_id, user_name, user_pass, created_at, updated_at
+RETURNING user_id, user_name, user_pass, created_at, updated_at, is_admin
 `
 
 type CreateUserParams struct {
@@ -29,12 +29,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UserPass,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsAdmin,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT user_id, user_name, user_pass, created_at, updated_at FROM users WHERE user_id = $1
+SELECT user_id, user_name, user_pass, created_at, updated_at, is_admin FROM users WHERE user_id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, userID int32) (User, error) {
@@ -46,12 +47,13 @@ func (q *Queries) GetUserByID(ctx context.Context, userID int32) (User, error) {
 		&i.UserPass,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsAdmin,
 	)
 	return i, err
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT user_id, user_name, user_pass, created_at, updated_at FROM users WHERE user_name = $1
+SELECT user_id, user_name, user_pass, created_at, updated_at, is_admin FROM users WHERE user_name = $1
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, userName string) (User, error) {
@@ -63,6 +65,7 @@ func (q *Queries) GetUserByName(ctx context.Context, userName string) (User, err
 		&i.UserPass,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsAdmin,
 	)
 	return i, err
 }

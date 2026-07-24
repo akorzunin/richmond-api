@@ -399,7 +399,7 @@ func (h *PostHandler) GetPost(c *gin.Context) {
 
 // UpdatePost handles PUT /api/v1/post/:id
 // @Summary Update a post
-// @Description Updates a post by ID (auth required, must be owner)
+// @Description Updates a post by ID (auth required, must be owner or admin)
 // @Tags post
 // @Accept json
 // @Produce json
@@ -440,7 +440,8 @@ func (h *PostHandler) UpdatePost(c *gin.Context) {
 	}
 
 	// Ownership check
-	if post.UserID != userID {
+	isAdmin, _ := c.Get("is_admin")
+	if post.UserID != userID && isAdmin != true {
 		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
 		return
 	}
@@ -491,7 +492,7 @@ func (h *PostHandler) UpdatePost(c *gin.Context) {
 
 // DeletePost handles DELETE /api/v1/post/:id
 // @Summary Delete a post
-// @Description Deletes a post by ID (auth required, must be owner)
+// @Description Deletes a post by ID (auth required, must be owner or admin)
 // @Tags post
 // @Produce json
 // @Param id path int true "Post ID"
@@ -529,7 +530,8 @@ func (h *PostHandler) DeletePost(c *gin.Context) {
 	}
 
 	// Ownership check
-	if post.UserID != userID {
+	isAdmin, _ := c.Get("is_admin")
+	if post.UserID != userID && isAdmin != true {
 		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
 		return
 	}

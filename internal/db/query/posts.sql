@@ -20,8 +20,12 @@ UPDATE posts
 SET title = COALESCE($2, title),
     body = COALESCE($3, body),
     updated_at = NOW()
-WHERE post_id = $1 AND user_id = $4
+WHERE post_id = $1 AND (
+    posts.user_id = $4 OR EXISTS (SELECT 1 FROM users WHERE users.user_id = $4 AND is_admin)
+)
 RETURNING *;
 
 -- name: DeletePost :one
-DELETE FROM posts WHERE post_id = $1 AND user_id = $2 RETURNING post_id;
+DELETE FROM posts WHERE post_id = $1 AND (
+    posts.user_id = $2 OR EXISTS (SELECT 1 FROM users WHERE users.user_id = $2 AND is_admin)
+) RETURNING post_id;

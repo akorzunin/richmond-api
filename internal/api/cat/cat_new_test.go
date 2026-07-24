@@ -323,6 +323,37 @@ func TestUpdateCat_NotOwner(t *testing.T) {
 	}
 }
 
+func TestAdminCanModifyOtherUsersCat(t *testing.T) {
+	mock := tests.NewMockQuerier()
+	mock.AddSession("admin-token", db.Session{UserID: 42, Token: "admin-token"})
+	mock.SetAdmin(42)
+	mock.AddCat(db.Cat{CatID: 1, UserID: 1, Name: "Whiskers", Breed: "Tabby", Weight: 4.5})
+
+	handler := NewCatHandler(mock, nil, nil, "test-bucket")
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(auth.Middleware(mock))
+	router.PUT("/api/v1/cat/:id", handler.UpdateCat)
+	router.DELETE("/api/v1/cat/:id", handler.DeleteCat)
+
+	update, _ := http.NewRequest("PUT", "/api/v1/cat/1", bytes.NewBufferString(`{"name":"Updated"}`))
+	update.Header.Set("Authorization", "Bearer admin-token")
+	update.Header.Set("Content-Type", "application/json")
+	updated := httptest.NewRecorder()
+	router.ServeHTTP(updated, update)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("admin update: expected 200, got %d: %s", updated.Code, updated.Body.String())
+	}
+
+	delete, _ := http.NewRequest("DELETE", "/api/v1/cat/1", nil)
+	delete.Header.Set("Authorization", "Bearer admin-token")
+	deleted := httptest.NewRecorder()
+	router.ServeHTTP(deleted, delete)
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("admin delete: expected 204, got %d: %s", deleted.Code, deleted.Body.String())
+	}
+}
+
 func TestDeleteCat_Success(t *testing.T) {
 	mock := tests.NewMockQuerier()
 	mock.AddSession("test-token", db.Session{

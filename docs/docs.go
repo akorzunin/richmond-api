@@ -169,7 +169,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates a cat by ID (auth required, must be owner)",
+                "description": "Updates a cat by ID (auth required, must be owner or admin)",
                 "consumes": [
                     "application/json"
                 ],
@@ -245,7 +245,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deletes a cat by ID (auth required, must be owner)",
+                "description": "Deletes a cat by ID (auth required, must be owner or admin)",
                 "produces": [
                     "application/json"
                 ],
@@ -513,7 +513,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates a post by ID (auth required, must be owner)",
+                "description": "Updates a post by ID (auth required, must be owner or admin)",
                 "consumes": [
                     "application/json"
                 ],
@@ -589,7 +589,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deletes a post by ID (auth required, must be owner)",
+                "description": "Deletes a post by ID (auth required, must be owner or admin)",
                 "produces": [
                     "application/json"
                 ],

@@ -197,7 +197,7 @@ info:
 paths:
   /api/v1/cat/{id}:
     delete:
-      description: Deletes a cat by ID (auth required, must be owner)
+      description: Deletes a cat by ID (auth required, must be owner or admin)
       parameters:
       - description: Cat ID
         in: path
@@ -261,7 +261,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: Updates a cat by ID (auth required, must be owner)
+      description: Updates a cat by ID (auth required, must be owner or admin)
       parameters:
       - description: Cat ID
         in: path
@@ -420,7 +420,7 @@ paths:
       - file
   /api/v1/post/{id}:
     delete:
-      description: Deletes a post by ID (auth required, must be owner)
+      description: Deletes a post by ID (auth required, must be owner or admin)
       parameters:
       - description: Post ID
         in: path
@@ -484,7 +484,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: Updates a post by ID (auth required, must be owner)
+      description: Updates a post by ID (auth required, must be owner or admin)
       parameters:
       - description: Post ID
         in: path

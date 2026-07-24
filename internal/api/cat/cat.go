@@ -531,7 +531,7 @@ func (h *CatHandler) GetCat(c *gin.Context) {
 
 // UpdateCat handles PUT /api/v1/cat/:id
 // @Summary Update a cat
-// @Description Updates a cat by ID (auth required, must be owner)
+// @Description Updates a cat by ID (auth required, must be owner or admin)
 // @Tags cat
 // @Accept json
 // @Produce json
@@ -572,7 +572,8 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 	}
 
 	// Ownership check
-	if cat.UserID != userID {
+	isAdmin, _ := c.Get("is_admin")
+	if cat.UserID != userID && isAdmin != true {
 		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
 		return
 	}
@@ -616,7 +617,7 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 	// Build update params - always set all fields, COALESCE in SQL keeps existing values for nulls
 	updateParams := db.UpdateCatParams{
 		CatID:       cat.CatID,
-		UserID:      cat.UserID,
+		UserID:      userID,
 		Name:        cat.Name,
 		BirthDate:   cat.BirthDate,
 		Breed:       cat.Breed,
@@ -682,7 +683,7 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 
 // DeleteCat handles DELETE /api/v1/cat/:id
 // @Summary Delete a cat
-// @Description Deletes a cat by ID (auth required, must be owner)
+// @Description Deletes a cat by ID (auth required, must be owner or admin)
 // @Tags cat
 // @Produce json
 // @Param id path int true "Cat ID"
@@ -720,7 +721,8 @@ func (h *CatHandler) DeleteCat(c *gin.Context) {
 	}
 
 	// Ownership check
-	if cat.UserID != userID {
+	isAdmin, _ := c.Get("is_admin")
+	if cat.UserID != userID && isAdmin != true {
 		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
 		return
 	}

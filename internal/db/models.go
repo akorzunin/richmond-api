@@ -75,4 +75,5 @@ type User struct {
 	UserPass  string           `json:"user_pass"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	IsAdmin   bool             `json:"is_admin"`
 }

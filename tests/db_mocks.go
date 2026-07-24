@@ -12,10 +12,11 @@ import (
 
 // MockQuerier implements the Querier interface for testing
 type MockQuerier struct {
-	sessions  map[string]db.Session
-	cats      []db.Cat
-	files     []db.File
-	txQuerier interface {
+	sessions     map[string]db.Session
+	adminUserIDs map[int32]bool
+	cats         []db.Cat
+	files        []db.File
+	txQuerier    interface {
 		CreateFile(ctx context.Context, params db.CreateFileParams) (db.File, error)
 		CreateCat(ctx context.Context, params db.CreateCatParams) (db.Cat, error)
 	}
@@ -98,10 +99,11 @@ func (m *MockQuerier) GetFilesByCatID(
 // NewMockQuerier creates a new mockQuerier
 func NewMockQuerier() *MockQuerier {
 	return &MockQuerier{
-		sessions:  make(map[string]db.Session),
-		cats:      make([]db.Cat, 0),
-		files:     make([]db.File, 0),
-		txQuerier: &MockTxQuerier{},
+		sessions:     make(map[string]db.Session),
+		adminUserIDs: make(map[int32]bool),
+		cats:         make([]db.Cat, 0),
+		files:        make([]db.File, 0),
+		txQuerier:    &MockTxQuerier{},
 	}
 }
 
@@ -123,6 +125,16 @@ func (m *MockQuerier) AddFile(file db.File) {
 // AddSession adds a session for testing auth
 func (m *MockQuerier) AddSession(token string, session db.Session) {
 	m.sessions[token] = session
+}
+
+// SetAdmin marks a mock user as an administrator.
+func (m *MockQuerier) SetAdmin(userID int32) {
+	m.adminUserIDs[userID] = true
+}
+
+// GetUserByID implements auth.AuthQuerier.
+func (m *MockQuerier) GetUserByID(ctx context.Context, userID int32) (db.User, error) {
+	return db.User{UserID: userID, IsAdmin: m.adminUserIDs[userID]}, nil
 }
 
 // DeleteSession implements Querier for session management in tests
