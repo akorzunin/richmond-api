@@ -30,6 +30,7 @@ type Querier interface {
 	UpdateCat(ctx context.Context, arg db.UpdateCatParams) (db.Cat, error)
 	DeleteCat(ctx context.Context, arg db.DeleteCatParams) error
 	GetFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]db.File, error)
+	GetAllFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]db.File, error)
 	WithTx(tx tx.TxRunner) db.TxQuerier
 }
 
@@ -309,6 +310,7 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 		Size:    titlePhoto.Size,
 		Quality: "original",
 		Type:    titlePhoto.Type,
+		IsTitle: true,
 	})
 	if err != nil {
 		tx.Rollback(ctx)
@@ -338,6 +340,7 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 			Size:    photo.Size,
 			Quality: "original",
 			Type:    photo.Type,
+			IsTitle: false,
 		})
 		if err != nil {
 			tx.Rollback(ctx)
@@ -681,6 +684,281 @@ func (h *CatHandler) UpdateCat(c *gin.Context) {
 	c.JSON(http.StatusOK, catResponseFromDB(updatedCat, files))
 }
 
+// UpdateCatTitlePhoto handles PUT /api/v1/cat/:id/title-photo
+// @Summary Replace a cat's title photo
+// @Description Replaces only the title photo and keeps the gallery unchanged.
+// @Tags cat
+// @Accept multipart/form-data
+// @Produce json
+// @Param id path int true "Cat ID"
+// @Param file formData file true "Title photo"
+// @Success 200 {object} CatResponse
+// @Failure 400 {object} e.ErrorResponse
+// @Failure 401 {object} e.ErrorResponse
+// @Failure 403 {object} e.ErrorResponse
+// @Failure 404 {object} e.ErrorResponse
+// @Router /api/v1/cat/{id}/title-photo [put]
+// @Security BearerAuth
+// @Param Authorization header string true "Insert your access token" default(Bearer <Add access token here>)
+func (h *CatHandler) UpdateCatTitlePhoto(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	anyUserID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, e.ErrorResponse{Error: "unauthorized"})
+		return
+	}
+	userID := anyUserID.(int32)
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "invalid cat id"})
+		return
+	}
+	cat, err := h.queries.GetCatByID(ctx, int32(id))
+	if err != nil {
+		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
+		return
+	}
+	isAdmin, _ := c.Get("is_admin")
+	if cat.UserID != userID && isAdmin != true {
+		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
+		return
+	}
+
+	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "failed to parse multipart form"})
+		return
+	}
+	files := c.Request.MultipartForm.File["file"]
+	if len(files) != 1 {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "exactly one title photo is required"})
+		return
+	}
+	if h.db == nil || h.s3 == nil {
+		e.InternalError(c, "image storage not configured")
+		return
+	}
+
+	existingFiles, err := h.queries.GetFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true})
+	if err != nil {
+		e.InternalError(c, "failed to fetch cat files")
+		return
+	}
+	var oldTitle *db.File
+	for i := range existingFiles {
+		if existingFiles[i].IsTitle {
+			oldTitle = &existingFiles[i]
+			break
+		}
+	}
+
+	photo, err := h.fileProcessor.Process(files[0], userID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: err.Error()})
+		return
+	}
+	deleteUploaded := func() {
+		if err := h.s3.Delete(ctx, photo.Key); err != nil {
+			slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+		}
+	}
+
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to begin transaction")
+		return
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback(ctx)
+		}
+	}()
+	txQueries := h.queries.WithTx(tx)
+	if oldTitle != nil {
+		if err := txQueries.DeleteFileByID(ctx, oldTitle.ID); err != nil {
+			deleteUploaded()
+			e.InternalError(c, "failed to replace title photo")
+			return
+		}
+	}
+	newTitle, err := txQueries.CreateFile(ctx, db.CreateFileParams{
+		UserID:  cat.UserID,
+		CatID:   pgtype.Int4{Int32: cat.CatID, Valid: true},
+		Key:     photo.Key,
+		Url:     photo.URL,
+		Width:   int32(photo.Width),
+		Height:  int32(photo.Height),
+		Size:    photo.Size,
+		Quality: "original",
+		Type:    photo.Type,
+		IsTitle: true,
+	})
+	if err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to save title photo")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.InternalError(c, "failed to commit transaction")
+		return
+	}
+	committed = true
+
+	if oldTitle != nil {
+		if err := h.s3.Delete(ctx, oldTitle.Key); err != nil {
+			slog.Error("failed to delete replaced S3 object", "key", oldTitle.Key, "error", err)
+		}
+	}
+	responseFiles := []db.File{newTitle}
+	for _, file := range existingFiles {
+		if !file.IsTitle {
+			responseFiles = append(responseFiles, file)
+		}
+	}
+	c.JSON(http.StatusOK, catResponseFromDB(cat, responseFiles))
+}
+
+// UpdateCatImages handles PUT /api/v1/cat/:id/images
+// @Summary Replace a cat's photos
+// @Description Replaces all cat photos; the first file is the title photo.
+// @Tags cat
+// @Accept multipart/form-data
+// @Produce json
+// @Param id path int true "Cat ID"
+// @Param file formData []file true "Photo files (first is title photo)"
+// @Success 200 {object} CatResponse
+// @Failure 400 {object} e.ErrorResponse
+// @Failure 401 {object} e.ErrorResponse
+// @Failure 403 {object} e.ErrorResponse
+// @Failure 404 {object} e.ErrorResponse
+// @Router /api/v1/cat/{id}/images [put]
+// @Security BearerAuth
+// @Param Authorization header string true "Insert your access token" default(Bearer <Add access token here>)
+func (h *CatHandler) UpdateCatImages(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	anyUserID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, e.ErrorResponse{Error: "unauthorized"})
+		return
+	}
+	userID := anyUserID.(int32)
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "invalid cat id"})
+		return
+	}
+	cat, err := h.queries.GetCatByID(ctx, int32(id))
+	if err != nil {
+		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
+		return
+	}
+	isAdmin, _ := c.Get("is_admin")
+	if cat.UserID != userID && isAdmin != true {
+		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
+		return
+	}
+
+	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "failed to parse multipart form"})
+		return
+	}
+	files := c.Request.MultipartForm.File["file"]
+	if len(files) == 0 {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "title photo required"})
+		return
+	}
+	if len(files) > 21 {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "too many files: maximum is 20 gallery photos"})
+		return
+	}
+	if h.db == nil || h.s3 == nil {
+		e.InternalError(c, "image storage not configured")
+		return
+	}
+
+	existingFiles, err := h.queries.GetFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true})
+	if err != nil {
+		e.InternalError(c, "failed to fetch cat files")
+		return
+	}
+
+	uploaded := make([]*fileutil.FileMetadata, 0, len(files))
+	deleteUploaded := func() {
+		for _, photo := range uploaded {
+			if err := h.s3.Delete(ctx, photo.Key); err != nil {
+				slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+			}
+		}
+	}
+	for _, file := range files {
+		photo, err := h.fileProcessor.Process(file, userID)
+		if err != nil {
+			deleteUploaded()
+			c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: err.Error()})
+			return
+		}
+		uploaded = append(uploaded, photo)
+	}
+
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to begin transaction")
+		return
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback(ctx)
+		}
+	}()
+	txQueries := h.queries.WithTx(tx)
+	if err := txQueries.DeleteFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true}); err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to replace cat photos")
+		return
+	}
+
+	newFiles := make([]db.File, 0, len(uploaded))
+	for _, photo := range uploaded {
+		file, err := txQueries.CreateFile(ctx, db.CreateFileParams{
+			UserID:  cat.UserID,
+			CatID:   pgtype.Int4{Int32: cat.CatID, Valid: true},
+			Key:     photo.Key,
+			Url:     photo.URL,
+			Width:   int32(photo.Width),
+			Height:  int32(photo.Height),
+			Size:    photo.Size,
+			Quality: "original",
+			Type:    photo.Type,
+			IsTitle: len(newFiles) == 0,
+		})
+		if err != nil {
+			deleteUploaded()
+			e.InternalError(c, "failed to save cat photo")
+			return
+		}
+		newFiles = append(newFiles, file)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.InternalError(c, "failed to commit transaction")
+		return
+	}
+	committed = true
+
+	for _, file := range existingFiles {
+		if err := h.s3.Delete(ctx, file.Key); err != nil {
+			slog.Error("failed to delete replaced S3 object", "key", file.Key, "error", err)
+		}
+	}
+	c.JSON(http.StatusOK, catResponseFromDB(cat, newFiles))
+}
+
 // DeleteCat handles DELETE /api/v1/cat/:id
 // @Summary Delete a cat
 // @Description Deletes a cat by ID (auth required, must be owner or admin)
@@ -728,7 +1006,7 @@ func (h *CatHandler) DeleteCat(c *gin.Context) {
 	}
 
 	// Fetch file keys before cascade delete removes them from DB
-	files, err := h.queries.GetFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true})
+	files, err := h.queries.GetAllFilesByCatID(ctx, pgtype.Int4{Int32: cat.CatID, Valid: true})
 	if err != nil {
 		slog.Error("failed to get files for cat before deletion", "cat_id", cat.CatID, "error", err)
 		// Don't abort - files may not exist, proceed with deletion

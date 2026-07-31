@@ -12,9 +12,9 @@ import (
 )
 
 const createFile = `-- name: CreateFile :one
-INSERT INTO files (user_id, cat_id, post_id, key, url, width, height, size, quality, type)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at
+INSERT INTO files (user_id, cat_id, post_id, key, url, width, height, size, quality, type, is_title)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title
 `
 
 type CreateFileParams struct {
@@ -28,6 +28,7 @@ type CreateFileParams struct {
 	Size    int64       `json:"size"`
 	Quality string      `json:"quality"`
 	Type    string      `json:"type"`
+	IsTitle bool        `json:"is_title"`
 }
 
 func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, error) {
@@ -42,6 +43,7 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		arg.Size,
 		arg.Quality,
 		arg.Type,
+		arg.IsTitle,
 	)
 	var i File
 	err := row.Scan(
@@ -58,12 +60,79 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.Type,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsTitle,
 	)
 	return i, err
 }
 
+const deleteFileByID = `-- name: DeleteFileByID :exec
+DELETE FROM files WHERE id = $1
+`
+
+func (q *Queries) DeleteFileByID(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, deleteFileByID, id)
+	return err
+}
+
+const deleteFilesByCatID = `-- name: DeleteFilesByCatID :exec
+DELETE FROM files WHERE cat_id = $1 AND post_id IS NULL
+`
+
+func (q *Queries) DeleteFilesByCatID(ctx context.Context, catID pgtype.Int4) error {
+	_, err := q.db.Exec(ctx, deleteFilesByCatID, catID)
+	return err
+}
+
+const deleteFilesByPostID = `-- name: DeleteFilesByPostID :exec
+DELETE FROM files WHERE post_id = $1
+`
+
+func (q *Queries) DeleteFilesByPostID(ctx context.Context, postID pgtype.Int4) error {
+	_, err := q.db.Exec(ctx, deleteFilesByPostID, postID)
+	return err
+}
+
+const getAllFilesByCatID = `-- name: GetAllFilesByCatID :many
+SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files WHERE cat_id = $1 ORDER BY is_title DESC, created_at, id
+`
+
+func (q *Queries) GetAllFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]File, error) {
+	rows, err := q.db.Query(ctx, getAllFilesByCatID, catID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []File
+	for rows.Next() {
+		var i File
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CatID,
+			&i.PostID,
+			&i.Key,
+			&i.Url,
+			&i.Width,
+			&i.Height,
+			&i.Size,
+			&i.Quality,
+			&i.Type,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFileByID = `-- name: GetFileByID :one
-SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at FROM files WHERE id = $1
+SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files WHERE id = $1
 `
 
 func (q *Queries) GetFileByID(ctx context.Context, id int32) (File, error) {
@@ -83,12 +152,13 @@ func (q *Queries) GetFileByID(ctx context.Context, id int32) (File, error) {
 		&i.Type,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsTitle,
 	)
 	return i, err
 }
 
 const getFilesByCatID = `-- name: GetFilesByCatID :many
-SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at FROM files WHERE cat_id = $1 ORDER BY created_at
+SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files WHERE cat_id = $1 AND post_id IS NULL ORDER BY is_title DESC, created_at, id
 `
 
 func (q *Queries) GetFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]File, error) {
@@ -114,6 +184,7 @@ func (q *Queries) GetFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]Fil
 			&i.Type,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IsTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -126,7 +197,7 @@ func (q *Queries) GetFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]Fil
 }
 
 const getFilesByPostID = `-- name: GetFilesByPostID :many
-SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at FROM files WHERE post_id = $1 ORDER BY created_at
+SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files WHERE post_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) GetFilesByPostID(ctx context.Context, postID pgtype.Int4) ([]File, error) {
@@ -152,6 +223,7 @@ func (q *Queries) GetFilesByPostID(ctx context.Context, postID pgtype.Int4) ([]F
 			&i.Type,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IsTitle,
 		); err != nil {
 			return nil, err
 		}

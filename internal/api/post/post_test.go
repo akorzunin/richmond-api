@@ -57,6 +57,7 @@ func setupTestRouterWithAuth(handler *PostHandler) *gin.Engine {
 	r.GET("/api/v1/post/all", handler.ListPosts)
 	r.GET("/api/v1/post/:id", handler.GetPost)
 	r.PUT("/api/v1/post/:id", handler.UpdatePost)
+	r.PUT("/api/v1/post/:id/images", handler.UpdatePostImages)
 	r.DELETE("/api/v1/post/:id", handler.DeletePost)
 	return r
 }
@@ -68,6 +69,7 @@ func setupTestRouterNoAuth(handler *PostHandler) *gin.Engine {
 	r.GET("/api/v1/post/all", handler.ListPosts)
 	r.GET("/api/v1/post/:id", handler.GetPost)
 	r.PUT("/api/v1/post/:id", handler.UpdatePost)
+	r.PUT("/api/v1/post/:id/images", handler.UpdatePostImages)
 	r.DELETE("/api/v1/post/:id", handler.DeletePost)
 	return r
 }
@@ -509,6 +511,44 @@ func TestUpdatePost_Success(t *testing.T) {
 	if w.Code != http.StatusOK {
 		bodyText, _ := io.ReadAll(w.Body)
 		t.Errorf("expected status 200, got %d: %s", w.Code, bodyText)
+	}
+}
+
+// TestUpdatePostImages_Success tests replacing a post's photos.
+func TestUpdatePostImages_Success(t *testing.T) {
+	mockQuerier := tests.NewMockPostQuerier()
+	mockQuerier.AddPost(tests.TestPostWhiskers)
+	mockQuerier.AddFile(db.File{PostID: pgtype.Int4{Int32: 1, Valid: true}, Key: "old.jpg"})
+	deleted := []string{}
+	mockS3 := tests.NewMockS3Uploader()
+	mockS3.DeleteFunc = func(_ context.Context, key string) error {
+		deleted = append(deleted, key)
+		return nil
+	}
+	handler := NewPostHandler(mockQuerier, mockS3, "test-bucket", &tests.MockPool{})
+
+	router := setupTestRouterWithAuth(handler)
+	req, err := createMultipartRequest("PUT", "/api/v1/post/1/images", "", "cat.jpg")
+	if err != nil {
+		t.Fatalf("failed to create request: %v", err)
+	}
+	addAuthHeader(req)
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp PostResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(resp.Photos) != 1 || resp.Photos[0].Type != "image/jpeg" {
+		t.Errorf("expected one replacement photo, got %#v", resp.Photos)
+	}
+	if len(deleted) != 1 || deleted[0] != "old.jpg" {
+		t.Errorf("expected old photo cleanup, got %#v", deleted)
 	}
 }
 

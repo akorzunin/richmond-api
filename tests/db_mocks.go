@@ -16,10 +16,7 @@ type MockQuerier struct {
 	adminUserIDs map[int32]bool
 	cats         []db.Cat
 	files        []db.File
-	txQuerier    interface {
-		CreateFile(ctx context.Context, params db.CreateFileParams) (db.File, error)
-		CreateCat(ctx context.Context, params db.CreateCatParams) (db.Cat, error)
-	}
+	txQuerier    db.TxQuerier
 }
 
 // ListCats implements cat.Querier.
@@ -87,6 +84,20 @@ func (m *MockQuerier) GetFilesByCatID(
 	if !catID.Valid {
 		return []db.File{}, nil
 	}
+	var files []db.File
+	for _, f := range m.files {
+		if f.CatID.Valid && f.CatID.Int32 == catID.Int32 && !f.PostID.Valid {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
+// GetAllFilesByCatID implements cat.Querier.
+func (m *MockQuerier) GetAllFilesByCatID(
+	ctx context.Context,
+	catID pgtype.Int4,
+) ([]db.File, error) {
 	var files []db.File
 	for _, f := range m.files {
 		if f.CatID.Valid && f.CatID.Int32 == catID.Int32 {
@@ -173,10 +184,22 @@ func (m *MockQuerier) CreateFile(
 	ctx context.Context,
 	params db.CreateFileParams,
 ) (db.File, error) {
-	if len(m.files) > 0 {
-		return m.files[len(m.files)-1], nil
+	file := db.File{
+		ID:      int32(len(m.files) + 1),
+		UserID:  params.UserID,
+		CatID:   params.CatID,
+		PostID:  params.PostID,
+		Key:     params.Key,
+		Url:     params.Url,
+		Width:   params.Width,
+		Height:  params.Height,
+		Size:    params.Size,
+		Quality: params.Quality,
+		Type:    params.Type,
+		IsTitle: params.IsTitle,
 	}
-	return db.File{ID: 1}, nil
+	m.files = append(m.files, file)
+	return file, nil
 }
 
 // MockTxQuerier implements TxQuerierIF interface for testing
@@ -190,10 +213,40 @@ func (m *MockTxQuerier) CreateFile(
 	ctx context.Context,
 	params db.CreateFileParams,
 ) (db.File, error) {
-	if len(m.files) > 0 {
-		return m.files[len(m.files)-1], nil
+	file := db.File{
+		ID:      int32(len(m.files) + 1),
+		UserID:  params.UserID,
+		CatID:   params.CatID,
+		PostID:  params.PostID,
+		Key:     params.Key,
+		Url:     params.Url,
+		Width:   params.Width,
+		Height:  params.Height,
+		Size:    params.Size,
+		Quality: params.Quality,
+		Type:    params.Type,
+		IsTitle: params.IsTitle,
 	}
-	return db.File{ID: 1}, nil
+	m.files = append(m.files, file)
+	return file, nil
+}
+
+func (m *MockTxQuerier) DeleteFileByID(ctx context.Context, id int32) error {
+	return nil
+}
+
+func (m *MockTxQuerier) DeleteFilesByCatID(
+	ctx context.Context,
+	catID pgtype.Int4,
+) error {
+	return nil
+}
+
+func (m *MockTxQuerier) DeleteFilesByPostID(
+	ctx context.Context,
+	postID pgtype.Int4,
+) error {
+	return nil
 }
 
 // CreateCat implements TxQuerierIF

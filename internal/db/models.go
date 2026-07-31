@@ -48,6 +48,7 @@ type File struct {
 	Type      string           `json:"type"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	IsTitle   bool             `json:"is_title"`
 }
 
 type Post struct {

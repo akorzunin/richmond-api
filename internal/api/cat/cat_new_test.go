@@ -283,6 +283,65 @@ func TestUpdateCat_Success(t *testing.T) {
 	}
 }
 
+func TestUpdateCatImages_Success(t *testing.T) {
+	mock := tests.NewMockQuerier()
+	mock.AddCat(db.Cat{CatID: 1, UserID: 42, Name: "Whiskers"})
+	handler := NewCatHandler(mock, &tests.MockPool{}, tests.NewMockS3Adapter(), "test-bucket").UpdateCatImages
+	withID := func(c *gin.Context) {
+		c.Params = gin.Params{{Key: "id", Value: "1"}}
+		handler(c)
+	}
+
+	res, err := tests.TestReq("PUT", "/api/v1/cat/1/images", "", "cat.jpg", withID, nil)
+	if err != nil {
+		t.Fatalf("failed to create request: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected status 200, got %d: %s", res.StatusCode, body)
+	}
+
+	var resp CatResponse
+	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.TitlePhoto.Type != "image/jpeg" {
+		t.Errorf("expected replacement title photo, got %q", resp.TitlePhoto.Type)
+	}
+}
+
+func TestUpdateCatTitlePhoto_KeepsGallery(t *testing.T) {
+	mock := tests.NewMockQuerier()
+	mock.AddCat(db.Cat{CatID: 1, UserID: 42, Name: "Whiskers"})
+	mock.AddFile(db.File{ID: 1, CatID: pgtype.Int4{Int32: 1, Valid: true}, Key: "old-title.jpg", IsTitle: true})
+	mock.AddFile(db.File{ID: 2, CatID: pgtype.Int4{Int32: 1, Valid: true}, Key: "gallery.jpg"})
+	handler := NewCatHandler(mock, &tests.MockPool{}, tests.NewMockS3Adapter(), "test-bucket").UpdateCatTitlePhoto
+	withID := func(c *gin.Context) {
+		c.Params = gin.Params{{Key: "id", Value: "1"}}
+		handler(c)
+	}
+
+	res, err := tests.TestReq("PUT", "/api/v1/cat/1/title-photo", "", "new-title.jpg", withID, nil)
+	if err != nil {
+		t.Fatalf("failed to create request: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected status 200, got %d: %s", res.StatusCode, body)
+	}
+
+	var resp CatResponse
+	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.TitlePhoto.Key == "old-title.jpg" {
+		t.Error("expected title photo to change")
+	}
+	if len(resp.GalleryPhotos) != 1 || resp.GalleryPhotos[0].Key != "gallery.jpg" {
+		t.Errorf("expected gallery to remain unchanged, got %#v", resp.GalleryPhotos)
+	}
+}
+
 func TestUpdateCat_NotOwner(t *testing.T) {
 	mock := tests.NewMockQuerier()
 	mock.AddSession("test-token", db.Session{

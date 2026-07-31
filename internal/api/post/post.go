@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	e "richmond-api/internal/api/errors"
 	"richmond-api/internal/api/fileutil"
+	"richmond-api/internal/api/tx"
 	"richmond-api/internal/db"
 )
 
@@ -27,11 +29,13 @@ type Querier interface {
 	DeletePost(ctx context.Context, params db.DeletePostParams) (int32, error)
 	CreateFile(ctx context.Context, params db.CreateFileParams) (db.File, error)
 	GetFilesByPostID(ctx context.Context, postID pgtype.Int4) ([]db.File, error)
+	WithTx(tx tx.TxRunner) db.TxQuerier
 }
 
 // PostHandler handles post-related API endpoints
 type PostHandler struct {
 	queries       Querier
+	db            tx.Pool
 	s3            fileutil.S3Uploader
 	bucket        string
 	fileProcessor *fileutil.FileProcessor
@@ -42,10 +46,16 @@ func NewPostHandler(
 	queries Querier,
 	s3 fileutil.S3Uploader,
 	bucket string,
+	database ...tx.Pool,
 ) *PostHandler {
+	var dbPool tx.Pool
+	if len(database) > 0 {
+		dbPool = database[0]
+	}
 	fp := fileutil.NewFileProcessor(s3, bucket, "post/")
 	return &PostHandler{
 		queries:       queries,
+		db:            dbPool,
 		s3:            s3,
 		bucket:        bucket,
 		fileProcessor: fp,
@@ -261,6 +271,7 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 				Size:    processedFile.Size,
 				Quality: "original",
 				Type:    processedFile.Type,
+				IsTitle: false,
 			})
 			if err != nil {
 				// Clean up: delete the post and uploaded files
@@ -488,6 +499,140 @@ func (h *PostHandler) UpdatePost(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, postResponseFromDB(updatedPost, []db.File{}))
+}
+
+// UpdatePostImages handles PUT /api/v1/post/:id/images
+// @Summary Replace a post's photos
+// @Description Replaces all photos attached to a post. Send no files to remove all photos.
+// @Tags post
+// @Accept multipart/form-data
+// @Produce json
+// @Param id path int true "Post ID"
+// @Param file formData []file false "Photo files"
+// @Success 200 {object} PostResponse
+// @Failure 400 {object} e.ErrorResponse
+// @Failure 401 {object} e.ErrorResponse
+// @Failure 403 {object} e.ErrorResponse
+// @Failure 404 {object} e.ErrorResponse
+// @Router /api/v1/post/{id}/images [put]
+// @Security BearerAuth
+// @Param Authorization header string true "Insert your access token" default(Bearer <Add access token here>)
+func (h *PostHandler) UpdatePostImages(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	anyUserID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, e.ErrorResponse{Error: "unauthorized"})
+		return
+	}
+	userID := anyUserID.(int32)
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "invalid post id"})
+		return
+	}
+	post, err := h.queries.GetPostByID(ctx, int32(id))
+	if err != nil {
+		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "post not found"})
+		return
+	}
+	isAdmin, _ := c.Get("is_admin")
+	if post.UserID != userID && isAdmin != true {
+		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "forbidden"})
+		return
+	}
+
+	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "failed to parse multipart form"})
+		return
+	}
+	var files []*multipart.FileHeader
+	if c.Request.MultipartForm != nil {
+		files = c.Request.MultipartForm.File["file"]
+	}
+
+	existingFiles, err := h.queries.GetFilesByPostID(ctx, pgtype.Int4{Int32: post.PostID, Valid: true})
+	if err != nil {
+		e.InternalError(c, "failed to fetch post files")
+		return
+	}
+	if h.db == nil || (h.s3 == nil && (len(files) > 0 || len(existingFiles) > 0)) {
+		e.InternalError(c, "image storage not configured")
+		return
+	}
+
+	uploaded := make([]*fileutil.FileMetadata, 0, len(files))
+	deleteUploaded := func() {
+		for _, photo := range uploaded {
+			if err := h.s3.Delete(ctx, photo.Key); err != nil {
+				slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+			}
+		}
+	}
+	for _, file := range files {
+		photo, err := h.fileProcessor.Process(file, userID)
+		if err != nil {
+			deleteUploaded()
+			c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: err.Error()})
+			return
+		}
+		uploaded = append(uploaded, photo)
+	}
+
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to begin transaction")
+		return
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback(ctx)
+		}
+	}()
+	txQueries := h.queries.WithTx(tx)
+	if err := txQueries.DeleteFilesByPostID(ctx, pgtype.Int4{Int32: post.PostID, Valid: true}); err != nil {
+		deleteUploaded()
+		e.InternalError(c, "failed to replace post photos")
+		return
+	}
+
+	newFiles := make([]db.File, 0, len(uploaded))
+	for _, photo := range uploaded {
+		file, err := txQueries.CreateFile(ctx, db.CreateFileParams{
+			UserID:  post.UserID,
+			CatID:   pgtype.Int4{Int32: post.CatID, Valid: true},
+			PostID:  pgtype.Int4{Int32: post.PostID, Valid: true},
+			Key:     photo.Key,
+			Url:     photo.URL,
+			Width:   int32(photo.Width),
+			Height:  int32(photo.Height),
+			Size:    photo.Size,
+			Quality: "original",
+			Type:    photo.Type,
+			IsTitle: false,
+		})
+		if err != nil {
+			deleteUploaded()
+			e.InternalError(c, "failed to save post photo")
+			return
+		}
+		newFiles = append(newFiles, file)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.InternalError(c, "failed to commit transaction")
+		return
+	}
+	committed = true
+
+	for _, file := range existingFiles {
+		if err := h.s3.Delete(ctx, file.Key); err != nil {
+			slog.Error("failed to delete replaced S3 object", "key", file.Key, "error", err)
+		}
+	}
+	c.JSON(http.StatusOK, postResponseFromDB(post, newFiles))
 }
 
 // DeletePost handles DELETE /api/v1/post/:id

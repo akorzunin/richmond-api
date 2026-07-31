@@ -54,6 +54,7 @@ func main() {
 			},
 		},
 		s3Client.Bucket,
+		&tx.PoolAdapter{Pool: pool},
 	)
 	fileHandler := file.NewFileHandler(s3Client.Client, s3Client.Bucket)
 
@@ -77,6 +78,8 @@ func main() {
 	catGroup.GET("/:id", catHandler.GetCat)
 	catGroup.POST("/new", auth.Middleware(queries), catHandler.CreateCat)
 	catGroup.PUT("/:id", auth.Middleware(queries), catHandler.UpdateCat)
+	catGroup.PUT("/:id/images", auth.Middleware(queries), catHandler.UpdateCatImages)
+	catGroup.PUT("/:id/title-photo", auth.Middleware(queries), catHandler.UpdateCatTitlePhoto)
 	catGroup.DELETE("/:id", auth.Middleware(queries), catHandler.DeleteCat)
 
 	// Post API
@@ -85,6 +88,7 @@ func main() {
 	postGroup.GET("/:id", postHandler.GetPost)
 	postGroup.POST("/new", auth.Middleware(queries), postHandler.CreatePost)
 	postGroup.PUT("/:id", auth.Middleware(queries), postHandler.UpdatePost)
+	postGroup.PUT("/:id/images", auth.Middleware(queries), postHandler.UpdatePostImages)
 	postGroup.DELETE("/:id", auth.Middleware(queries), postHandler.DeletePost)
 
 	r.Run(":8080")

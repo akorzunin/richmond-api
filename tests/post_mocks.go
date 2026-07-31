@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"richmond-api/internal/api/tx"
 	"richmond-api/internal/db"
 	"time"
 
@@ -44,6 +45,54 @@ func NewMockPostQuerier() *MockPostQuerier {
 		posts: make([]db.Post, 0),
 		files: make([]db.File, 0),
 	}
+}
+
+// WithTx implements post.Querier. The mock applies changes immediately.
+func (m *MockPostQuerier) WithTx(_ tx.TxRunner) db.TxQuerier {
+	return m
+}
+
+// CreateCat implements db.TxQuerier.
+func (m *MockPostQuerier) CreateCat(
+	ctx context.Context,
+	params db.CreateCatParams,
+) (db.Cat, error) {
+	return db.Cat{}, errors.New("not implemented")
+}
+
+// DeleteFileByID implements db.TxQuerier.
+func (m *MockPostQuerier) DeleteFileByID(ctx context.Context, id int32) error {
+	files := m.files[:0]
+	for _, file := range m.files {
+		if file.ID != id {
+			files = append(files, file)
+		}
+	}
+	m.files = files
+	return nil
+}
+
+// DeleteFilesByCatID implements db.TxQuerier.
+func (m *MockPostQuerier) DeleteFilesByCatID(
+	ctx context.Context,
+	catID pgtype.Int4,
+) error {
+	return nil
+}
+
+// DeleteFilesByPostID implements db.TxQuerier.
+func (m *MockPostQuerier) DeleteFilesByPostID(
+	ctx context.Context,
+	postID pgtype.Int4,
+) error {
+	files := m.files[:0]
+	for _, file := range m.files {
+		if !file.PostID.Valid || file.PostID.Int32 != postID.Int32 {
+			files = append(files, file)
+		}
+	}
+	m.files = files
+	return nil
 }
 
 // AddPost adds a post for testing
@@ -183,6 +232,7 @@ func (m *MockPostQuerier) CreateFile(
 		Size:      params.Size,
 		Quality:   params.Quality,
 		Type:      params.Type,
+		IsTitle:   params.IsTitle,
 		CreatedAt: pgtype.Timestamp{Time: testTime, Valid: true},
 		UpdatedAt: pgtype.Timestamp{Valid: false},
 	}
