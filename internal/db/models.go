@@ -64,10 +64,12 @@ type Post struct {
 }
 
 type Session struct {
-	SessionID int32            `json:"session_id"`
-	UserID    int32            `json:"user_id"`
-	Token     string           `json:"token"`
-	ExpiresAt pgtype.Timestamp `json:"expires_at"`
+	SessionID        int32            `json:"session_id"`
+	UserID           int32            `json:"user_id"`
+	Token            string           `json:"token"`
+	ExpiresAt        pgtype.Timestamp `json:"expires_at"`
+	RefreshToken     pgtype.Text      `json:"refresh_token"`
+	RefreshExpiresAt pgtype.Timestamp `json:"refresh_expires_at"`
 }
 
 type User struct {

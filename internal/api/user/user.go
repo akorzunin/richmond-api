@@ -24,13 +24,24 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
+type RefreshRequest struct {
+	RefreshToken string `json:"refreshToken" binding:"required"`
+}
+
 type UserResponse struct {
 	Login string `json:"login"`
 }
 
 type TokenResponse struct {
-	Token string `json:"token"`
+	Token        string    `json:"token"`
+	RefreshToken string    `json:"refreshToken"`
+	ExpiresAt    time.Time `json:"expiresAt"`
 }
+
+const (
+	accessTokenTTL  = time.Hour
+	refreshTokenTTL = 30 * 24 * time.Hour
+)
 
 type Querier interface {
 	GetUserByName(ctx context.Context, userName string) (db.User, error)
@@ -39,6 +50,10 @@ type Querier interface {
 	CreateSession(
 		ctx context.Context,
 		params db.CreateSessionParams,
+	) (db.Session, error)
+	RefreshSession(
+		ctx context.Context,
+		params db.RefreshSessionParams,
 	) (db.Session, error)
 }
 
@@ -90,7 +105,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 }
 
 // @Summary Login
-// @Description Login with credentials, returns auth token
+// @Description Login with credentials, returns access and refresh tokens
 // @Tags user
 // @Accept json
 // @Produce json
@@ -114,23 +129,89 @@ func (h *UserHandler) Login(c *gin.Context) {
 		return
 	}
 	token := uuid.New().String()
-	expiresAt := pgtype.Timestamp{
-		Time:  time.Now().Add(1 * time.Hour),
-		Valid: true,
-	}
+	refreshToken := uuid.New().String()
+	expiresAt := time.Now().Add(accessTokenTTL)
 	_, err = h.queries.CreateSession(
 		c.Request.Context(),
 		db.CreateSessionParams{
-			UserID:    user.UserID,
-			Token:     token,
-			ExpiresAt: expiresAt,
+			UserID: user.UserID,
+			Token:  token,
+			ExpiresAt: pgtype.Timestamp{
+				Time:  expiresAt,
+				Valid: true,
+			},
+			RefreshToken: pgtype.Text{
+				String: refreshToken,
+				Valid:  true,
+			},
+			RefreshExpiresAt: pgtype.Timestamp{
+				Time:  time.Now().Add(refreshTokenTTL),
+				Valid: true,
+			},
 		},
 	)
 	if err != nil {
 		e.InternalError(c, "failed to create session")
 		return
 	}
-	c.JSON(http.StatusOK, TokenResponse{Token: token})
+	c.JSON(http.StatusOK, TokenResponse{
+		Token:        token,
+		RefreshToken: refreshToken,
+		ExpiresAt:    expiresAt,
+	})
+}
+
+// @Summary Refresh access token
+// @Description Exchanges a refresh token for new access and refresh tokens
+// @Tags user
+// @Accept json
+// @Produce json
+// @Param request body RefreshRequest true "Refresh token"
+// @Success 200 {object} TokenResponse
+// @Failure 401 {object} e.ErrorResponse
+// @Router /api/v1/user/refresh [post]
+func (h *UserHandler) Refresh(c *gin.Context) {
+	var req RefreshRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		e.BadRequest(c, "invalid request")
+		return
+	}
+
+	token := uuid.New().String()
+	refreshToken := uuid.New().String()
+	expiresAt := time.Now().Add(accessTokenTTL)
+	_, err := h.queries.RefreshSession(
+		c.Request.Context(),
+		db.RefreshSessionParams{
+			Token: token,
+			ExpiresAt: pgtype.Timestamp{
+				Time:  expiresAt,
+				Valid: true,
+			},
+			RefreshToken: pgtype.Text{
+				String: refreshToken,
+				Valid:  true,
+			},
+			RefreshExpiresAt: pgtype.Timestamp{
+				Time:  time.Now().Add(refreshTokenTTL),
+				Valid: true,
+			},
+			OldRefreshToken: pgtype.Text{
+				String: req.RefreshToken,
+				Valid:  true,
+			},
+		},
+	)
+	if err != nil {
+		e.Unauthorized(c, "invalid or expired refresh token")
+		return
+	}
+
+	c.JSON(http.StatusOK, TokenResponse{
+		Token:        token,
+		RefreshToken: refreshToken,
+		ExpiresAt:    expiresAt,
+	})
 }
 
 // @Summary Get current user

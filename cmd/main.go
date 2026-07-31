@@ -67,6 +67,7 @@ func main() {
 	userGroup := r.Group("/api/v1/user")
 	userGroup.POST("/new", userHandler.Create)
 	userGroup.POST("/login", userHandler.Login)
+	userGroup.POST("/refresh", userHandler.Refresh)
 	userGroup.GET("", auth.Middleware(queries), userHandler.Get)
 
 	// File API

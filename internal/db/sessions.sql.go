@@ -12,25 +12,37 @@ import (
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (user_id, token, expires_at)
-VALUES ($1, $2, $3)
-RETURNING session_id, user_id, token, expires_at
+INSERT INTO sessions (
+    user_id, token, expires_at, refresh_token, refresh_expires_at
+)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING session_id, user_id, token, expires_at, refresh_token, refresh_expires_at
 `
 
 type CreateSessionParams struct {
-	UserID    int32            `json:"user_id"`
-	Token     string           `json:"token"`
-	ExpiresAt pgtype.Timestamp `json:"expires_at"`
+	UserID           int32            `json:"user_id"`
+	Token            string           `json:"token"`
+	ExpiresAt        pgtype.Timestamp `json:"expires_at"`
+	RefreshToken     pgtype.Text      `json:"refresh_token"`
+	RefreshExpiresAt pgtype.Timestamp `json:"refresh_expires_at"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, createSession, arg.UserID, arg.Token, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createSession,
+		arg.UserID,
+		arg.Token,
+		arg.ExpiresAt,
+		arg.RefreshToken,
+		arg.RefreshExpiresAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.SessionID,
 		&i.UserID,
 		&i.Token,
 		&i.ExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
 	)
 	return i, err
 }
@@ -54,7 +66,8 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID int32) error {
 }
 
 const getSessionByToken = `-- name: GetSessionByToken :one
-SELECT session_id, user_id, token, expires_at FROM sessions
+SELECT session_id, user_id, token, expires_at, refresh_token, refresh_expires_at
+FROM sessions
 WHERE token = $1 AND expires_at > NOW()
 `
 
@@ -66,6 +79,48 @@ func (q *Queries) GetSessionByToken(ctx context.Context, token string) (Session,
 		&i.UserID,
 		&i.Token,
 		&i.ExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
+	)
+	return i, err
+}
+
+const refreshSession = `-- name: RefreshSession :one
+UPDATE sessions
+SET
+    token = $1,
+    expires_at = $2,
+    refresh_token = $3,
+    refresh_expires_at = $4
+WHERE refresh_token = $5
+  AND refresh_expires_at > NOW()
+RETURNING session_id, user_id, token, expires_at, refresh_token, refresh_expires_at
+`
+
+type RefreshSessionParams struct {
+	Token            string           `json:"token"`
+	ExpiresAt        pgtype.Timestamp `json:"expires_at"`
+	RefreshToken     pgtype.Text      `json:"refresh_token"`
+	RefreshExpiresAt pgtype.Timestamp `json:"refresh_expires_at"`
+	OldRefreshToken  pgtype.Text      `json:"old_refresh_token"`
+}
+
+func (q *Queries) RefreshSession(ctx context.Context, arg RefreshSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, refreshSession,
+		arg.Token,
+		arg.ExpiresAt,
+		arg.RefreshToken,
+		arg.RefreshExpiresAt,
+		arg.OldRefreshToken,
+	)
+	var i Session
+	err := row.Scan(
+		&i.SessionID,
+		&i.UserID,
+		&i.Token,
+		&i.ExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
 	)
 	return i, err
 }

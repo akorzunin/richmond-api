@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	e "richmond-api/internal/api/errors"
 	"richmond-api/internal/db"
@@ -72,13 +73,34 @@ func (m *mockQuerier) CreateSession(
 ) (db.Session, error) {
 	m.sessionID++
 	session := db.Session{
-		SessionID: m.sessionID,
-		UserID:    params.UserID,
-		Token:     params.Token,
-		ExpiresAt: params.ExpiresAt,
+		SessionID:        m.sessionID,
+		UserID:           params.UserID,
+		Token:            params.Token,
+		ExpiresAt:        params.ExpiresAt,
+		RefreshToken:     params.RefreshToken,
+		RefreshExpiresAt: params.RefreshExpiresAt,
 	}
 	m.sessions[params.Token] = session
 	return session, nil
+}
+
+func (m *mockQuerier) RefreshSession(
+	ctx context.Context,
+	params db.RefreshSessionParams,
+) (db.Session, error) {
+	for oldToken, session := range m.sessions {
+		if session.RefreshToken == params.OldRefreshToken &&
+			session.RefreshExpiresAt.Time.After(time.Now()) {
+			delete(m.sessions, oldToken)
+			session.Token = params.Token
+			session.ExpiresAt = params.ExpiresAt
+			session.RefreshToken = params.RefreshToken
+			session.RefreshExpiresAt = params.RefreshExpiresAt
+			m.sessions[session.Token] = session
+			return session, nil
+		}
+	}
+	return db.Session{}, errors.New("session not found")
 }
 
 func (m *mockQuerier) DeleteSession(ctx context.Context, token string) error {
@@ -118,6 +140,7 @@ func setupTestRouter(mock *mockQuerier) *gin.Engine {
 
 	router.POST("/api/v1/user/new", handler.Create)
 	router.POST("/api/v1/user/login", handler.Login)
+	router.POST("/api/v1/user/refresh", handler.Refresh)
 
 	return router
 }
@@ -279,6 +302,77 @@ func TestLogin_Success(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &response)
 	if response.Token == "" {
 		t.Errorf("expected non-empty token")
+	}
+	if response.RefreshToken == "" {
+		t.Errorf("expected non-empty refresh token")
+	}
+	if response.ExpiresAt.IsZero() {
+		t.Errorf("expected token expiry")
+	}
+}
+
+func TestRefresh_Success(t *testing.T) {
+	mock := newMockQuerier()
+	hashedPassword, _ := bcrypt.GenerateFromPassword(
+		[]byte("correctpassword"),
+		bcrypt.DefaultCost,
+	)
+	mock.users["testuser"] = db.User{
+		UserID:   1,
+		UserName: "testuser",
+		UserPass: string(hashedPassword),
+	}
+	router := setupTestRouter(mock)
+
+	loginBody, _ := json.Marshal(LoginRequest{
+		Login: "testuser", Password: "correctpassword",
+	})
+	loginReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/user/login",
+		bytes.NewBuffer(loginBody),
+	)
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRes := httptest.NewRecorder()
+	router.ServeHTTP(loginRes, loginReq)
+
+	var login TokenResponse
+	json.Unmarshal(loginRes.Body.Bytes(), &login)
+	refreshBody, _ := json.Marshal(RefreshRequest{RefreshToken: login.RefreshToken})
+	refreshReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/user/refresh",
+		bytes.NewBuffer(refreshBody),
+	)
+	refreshReq.Header.Set("Content-Type", "application/json")
+	refreshRes := httptest.NewRecorder()
+	router.ServeHTTP(refreshRes, refreshReq)
+
+	if refreshRes.Code != http.StatusOK {
+		t.Errorf("expected status 200, got %d", refreshRes.Code)
+	}
+	var response TokenResponse
+	json.Unmarshal(refreshRes.Body.Bytes(), &response)
+	if response.Token == login.Token || response.RefreshToken == login.RefreshToken {
+		t.Errorf("expected rotated tokens")
+	}
+}
+
+func TestRefresh_InvalidToken(t *testing.T) {
+	mock := newMockQuerier()
+	router := setupTestRouter(mock)
+	body, _ := json.Marshal(RefreshRequest{RefreshToken: "invalid"})
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/user/refresh",
+		bytes.NewBuffer(body),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusUnauthorized {
+		t.Errorf("expected status 401, got %d", res.Code)
 	}
 }
 

@@ -159,8 +159,19 @@ definitions:
     - login
     - password
     type: object
+  internal_api_user.RefreshRequest:
+    properties:
+      refreshToken:
+        type: string
+    required:
+    - refreshToken
+    type: object
   internal_api_user.TokenResponse:
     properties:
+      expiresAt:
+        type: string
+      refreshToken:
+        type: string
       token:
         type: string
     type: object
@@ -792,7 +803,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Login with credentials, returns auth token
+      description: Login with credentials, returns access and refresh tokens
       parameters:
       - description: User credentials
         in: body
@@ -838,6 +849,32 @@ paths:
           schema:
             $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
       summary: Create a new user
+      tags:
+      - user
+  /api/v1/user/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges a refresh token for new access and refresh tokens
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_user.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api_user.TokenResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+      summary: Refresh access token
       tags:
       - user
   /health:
