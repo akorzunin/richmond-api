@@ -52,9 +52,9 @@ func TestDownload_Success(t *testing.T) {
 
 	// Verify Content-Type header
 	contentType := w.Header().Get("Content-Type")
-	if contentType != "application/octet-stream" {
+	if contentType != "image/jpeg" {
 		t.Errorf(
-			"expected Content-Type application/octet-stream, got %s",
+			"expected Content-Type image/jpeg, got %s",
 			contentType,
 		)
 	}

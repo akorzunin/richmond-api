@@ -3,6 +3,9 @@ package fileutil
 import (
 	"bytes"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"mime/multipart"
 	"net/textproto"
 	"testing"
@@ -16,6 +19,18 @@ type mockUploader struct {
 
 func (m *mockUploader) Upload(key string, data []byte) (*minio.UploadInfo, error) {
 	return m.uploadFunc(key, data)
+}
+
+func validJPEG(width, height int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 120, A: 255})
+		}
+	}
+	var data bytes.Buffer
+	_ = jpeg.Encode(&data, img, &jpeg.Options{Quality: 90})
+	return data.Bytes()
 }
 
 func TestNewFileProcessor(t *testing.T) {
@@ -34,14 +49,16 @@ func TestNewFileProcessor(t *testing.T) {
 }
 
 func TestProcess_Success(t *testing.T) {
+	uploaded := make(map[string][]byte)
 	uploader := &mockUploader{
 		uploadFunc: func(key string, data []byte) (*minio.UploadInfo, error) {
+			uploaded[key] = append([]byte(nil), data...)
 			return &minio.UploadInfo{Key: key}, nil
 		},
 	}
 	processor := NewFileProcessor(uploader, "test-bucket", "cat/")
 
-	content := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46}
+	content := validJPEG(800, 600)
 	fileHeader := createMultipartFile(t, "test.jpg", content)
 
 	metadata, err := processor.Process(fileHeader, 123)
@@ -60,6 +77,51 @@ func TestProcess_Success(t *testing.T) {
 	}
 	if metadata.Key == "" {
 		t.Error("expected non-empty key")
+	}
+	if metadata.Width != 800 || metadata.Height != 600 {
+		t.Errorf("expected dimensions 800x600, got %dx%d", metadata.Width, metadata.Height)
+	}
+	if len(uploaded) != 3 {
+		t.Fatalf("expected original, preview, and thumbnail uploads, got %d", len(uploaded))
+	}
+	for _, test := range []struct {
+		quality string
+		maxSize int
+	}{
+		{quality: QualityPreview, maxSize: 1600},
+		{quality: QualityThumbnail, maxSize: 480},
+	} {
+		variant := uploaded[VariantKey(metadata.Key, test.quality)]
+		if len(variant) == 0 {
+			t.Fatalf("missing %s variant", test.quality)
+		}
+		config, _, err := image.DecodeConfig(bytes.NewReader(variant))
+		if err != nil {
+			t.Fatalf("decode %s variant: %v", test.quality, err)
+		}
+		if config.Width > test.maxSize || config.Height > test.maxSize {
+			t.Errorf("%s variant is too large: %dx%d", test.quality, config.Width, config.Height)
+		}
+	}
+	if metadata.URL != metadata.PreviewURL || metadata.ThumbnailURL == "" || metadata.OriginalURL == "" {
+		t.Error("expected all variant URLs in metadata")
+	}
+}
+
+func TestVariantURLs(t *testing.T) {
+	key := "cat/123/photo.jpg"
+	legacyURL := "http://rustfs:9000/main/cat/123/photo.jpg"
+	previewURL := "http://rustfs:9000/main/cat/123/photo-preview.jpg"
+
+	if got := VariantURL(legacyURL, key, QualityPreview); got != previewURL {
+		t.Fatalf("expected preview URL %q, got %q", previewURL, got)
+	}
+	if original, preview, thumbnail := VariantURLs(legacyURL, key); original != "" || preview != "" || thumbnail != "" {
+		t.Fatal("legacy URL should not expose variant URLs")
+	}
+	original, preview, thumbnail := VariantURLs(previewURL, key)
+	if original != legacyURL || preview != previewURL || thumbnail != "http://rustfs:9000/main/cat/123/photo-thumbnail.jpg" {
+		t.Fatalf("unexpected optimized URLs: %q, %q, %q", original, preview, thumbnail)
 	}
 }
 
@@ -105,7 +167,7 @@ func TestProcess_UploadError(t *testing.T) {
 	}
 	processor := NewFileProcessor(uploader, "test-bucket", "cat/")
 
-	content := []byte{0xFF, 0xD8, 0xFF, 0xE0}
+	content := validJPEG(800, 600)
 	fileHeader := createMultipartFile(t, "test.jpg", content)
 
 	_, err := processor.Process(fileHeader, 123)
@@ -126,7 +188,7 @@ func TestProcess_PathTraversal(t *testing.T) {
 	}
 	processor := NewFileProcessor(uploader, "test-bucket", "cat/")
 
-	content := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46}
+	content := validJPEG(800, 600)
 	fileHeader := createMultipartFile(t, "../../../etc/passwd", content)
 
 	metadata, err := processor.Process(fileHeader, 123)

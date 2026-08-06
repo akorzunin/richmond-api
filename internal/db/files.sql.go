@@ -92,6 +92,45 @@ func (q *Queries) DeleteFilesByPostID(ctx context.Context, postID pgtype.Int4) e
 	return err
 }
 
+const getAllFiles = `-- name: GetAllFiles :many
+SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files ORDER BY id
+`
+
+func (q *Queries) GetAllFiles(ctx context.Context) ([]File, error) {
+	rows, err := q.db.Query(ctx, getAllFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []File
+	for rows.Next() {
+		var i File
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CatID,
+			&i.PostID,
+			&i.Key,
+			&i.Url,
+			&i.Width,
+			&i.Height,
+			&i.Size,
+			&i.Quality,
+			&i.Type,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAllFilesByCatID = `-- name: GetAllFilesByCatID :many
 SELECT id, user_id, cat_id, post_id, key, url, width, height, size, quality, type, created_at, updated_at, is_title FROM files WHERE cat_id = $1 ORDER BY is_title DESC, created_at, id
 `
@@ -233,4 +272,36 @@ func (q *Queries) GetFilesByPostID(ctx context.Context, postID pgtype.Int4) ([]F
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateFileOptimization = `-- name: UpdateFileOptimization :exec
+UPDATE files
+SET url = $2,
+    width = $3,
+    height = $4,
+    size = $5,
+    type = $6,
+    updated_at = NOW()
+WHERE id = $1
+`
+
+type UpdateFileOptimizationParams struct {
+	ID     int32  `json:"id"`
+	Url    string `json:"url"`
+	Width  int32  `json:"width"`
+	Height int32  `json:"height"`
+	Size   int64  `json:"size"`
+	Type   string `json:"type"`
+}
+
+func (q *Queries) UpdateFileOptimization(ctx context.Context, arg UpdateFileOptimizationParams) error {
+	_, err := q.db.Exec(ctx, updateFileOptimization,
+		arg.ID,
+		arg.Url,
+		arg.Width,
+		arg.Height,
+		arg.Size,
+		arg.Type,
+	)
+	return err
 }

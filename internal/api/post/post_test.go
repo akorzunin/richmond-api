@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -74,6 +77,18 @@ func setupTestRouterNoAuth(handler *PostHandler) *gin.Engine {
 	return r
 }
 
+func validJPEG() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x * 60), G: uint8(y * 60), B: 120, A: 255})
+		}
+	}
+	var data bytes.Buffer
+	_ = jpeg.Encode(&data, img, &jpeg.Options{Quality: 90})
+	return data.Bytes()
+}
+
 // createMultipartRequest creates a multipart form request
 func createMultipartRequest(
 	method, url, data, filename string,
@@ -89,11 +104,7 @@ func createMultipartRequest(
 		if err != nil {
 			return nil, err
 		}
-		// Write valid JPEG magic bytes
-		jpegMagicBytes := []byte{
-			0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00,
-		}
-		part.Write(jpegMagicBytes)
+		part.Write(validJPEG())
 	}
 
 	writer.Close()

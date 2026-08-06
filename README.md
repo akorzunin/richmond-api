@@ -27,6 +27,17 @@ gotest ./... -v
 AUTH_USER=admin AUTH_PASS=admin docker compose -f ./deploy/compose.yaml up -d rustfs postgres
 ```
 
+### Backfill image variants
+
+After enabling image optimization, run the one-shot backfill. It downloads each
+legacy original, uploads preview and thumbnail objects, then updates the DB
+only after both uploads succeed. It is safe to rerun; completed files are
+skipped.
+
+```bash
+go run ./cmd/backfill-images
+```
+
 ## OpenAPI Docs
 
 Install Dependencies

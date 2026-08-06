@@ -8,6 +8,7 @@ import (
 	"github.com/minio/minio-go/v7"
 
 	e "richmond-api/internal/api/errors"
+	"richmond-api/internal/api/fileutil"
 	"richmond-api/internal/s3"
 )
 
@@ -33,7 +34,7 @@ func NewFileHandler(client *minio.Client, bucket string) *FileHandler {
 // @Summary Download a file from S3
 // @Description Downloads a file by key from S3 storage
 // @Tags file
-// @Produce octet-stream
+// @Produce image/jpeg
 // @Param key path string true "File key"
 // @Param quality query string false "Quality (original, thumbnail, or preview)" Enums(original, thumbnail, preview)
 // @Success 200 {file} binary
@@ -47,7 +48,7 @@ func (h *FileHandler) Download(c *gin.Context) {
 		e.BadRequest(c, "key is required")
 		return
 	}
-	quality := c.Query("quality")
+	quality := c.DefaultQuery("quality", fileutil.QualityPreview)
 	if quality != "" && quality != "original" && quality != "thumbnail" &&
 		quality != "preview" {
 		e.BadRequest(
@@ -56,16 +57,30 @@ func (h *FileHandler) Download(c *gin.Context) {
 		)
 		return
 	}
+	if quality != fileutil.QualityOriginal {
+		key = fileutil.VariantKey(key, quality)
+	}
+
 	data, err := getFileFunc(h.client, h.bucket, key)
+	if err != nil && quality != fileutil.QualityOriginal &&
+		(strings.Contains(strings.ToLower(err.Error()), "no such key") ||
+			strings.Contains(strings.ToLower(err.Error()), "not exist")) {
+		// Existing objects may not have variants yet.
+		key = c.Param("key")
+		data, err = getFileFunc(h.client, h.bucket, key)
+	}
 	if err != nil {
-		if strings.HasPrefix(err.Error(), "No such key") {
+		if strings.HasPrefix(err.Error(), "No such key") ||
+			strings.Contains(strings.ToLower(err.Error()), "not exist") {
 			e.NotFound(c, "file not found")
 			return
 		}
 		e.InternalError(c, "failed to download file: "+err.Error())
 		return
 	}
-	c.Header("Content-Type", "application/octet-stream")
+	contentType := s3.DetectContentType(key)
+	c.Header("Content-Type", contentType)
 	c.Header("Content-Disposition", "inline")
-	c.Data(http.StatusOK, "application/octet-stream", data)
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Data(http.StatusOK, contentType, data)
 }

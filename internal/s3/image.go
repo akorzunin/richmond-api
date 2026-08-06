@@ -68,7 +68,9 @@ func UploadImage(
 		bytes.NewReader(data),
 		int64(len(data)),
 		minio.PutObjectOptions{
-			ContentType: contentType,
+			ContentType:        contentType,
+			ContentDisposition: "inline",
+			CacheControl:       "public, max-age=31536000, immutable",
 		},
 	)
 

@@ -58,8 +58,14 @@ definitions:
         type: integer
       key:
         type: string
+      originalUrl:
+        type: string
+      previewUrl:
+        type: string
       size:
         type: integer
+      thumbnailUrl:
+        type: string
       type:
         type: string
       url:
@@ -191,8 +197,14 @@ definitions:
         type: integer
       key:
         type: string
+      originalUrl:
+        type: string
+      previewUrl:
+        type: string
       size:
         type: integer
+      thumbnailUrl:
+        type: string
       type:
         type: string
       url:
@@ -511,7 +523,7 @@ paths:
         name: quality
         type: string
       produces:
-      - application/octet-stream
+      - image/jpeg
       responses:
         "200":
           description: OK

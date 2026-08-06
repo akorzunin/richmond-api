@@ -106,14 +106,14 @@ func postResponseFromDB(post db.Post, files []db.File) PostResponse {
 
 	var photos []fileutil.FileMetadata
 	for _, f := range files {
-		photos = append(photos, fileutil.FileMetadata{
-			Key:    f.Key,
-			URL:    f.Url,
-			Width:  int(f.Width),
-			Height: int(f.Height),
-			Size:   f.Size,
-			Type:   f.Type,
-		})
+		photos = append(photos, fileutil.MetadataFromStoredObject(
+			f.Key,
+			f.Url,
+			int(f.Width),
+			int(f.Height),
+			f.Size,
+			f.Type,
+		))
 	}
 	// Initialize empty slice instead of nil for JSON array
 	if photos == nil {
@@ -242,6 +242,20 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 
 	// Process and save files (if any)
 	var postFiles []fileutil.FileMetadata
+	uploaded := make([]*fileutil.FileMetadata, 0)
+	completed := false
+	defer func() {
+		if completed {
+			return
+		}
+		for _, photo := range uploaded {
+			for _, key := range fileutil.StoredKeys(photo.Key, photo.URL) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete uploaded S3 object", "key", key, "error", err)
+				}
+			}
+		}
+	}()
 	form := c.Request.MultipartForm
 	if form != nil && form.File != nil {
 		files := form.File["file"]
@@ -259,6 +273,8 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 				)
 				return
 			}
+
+			uploaded = append(uploaded, processedFile)
 
 			fileRecord, err := h.queries.CreateFile(ctx, db.CreateFileParams{
 				UserID:  userID,
@@ -283,17 +299,18 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 				return
 			}
 
-			postFiles = append(postFiles, fileutil.FileMetadata{
-				Key:    fileRecord.Key,
-				URL:    fileRecord.Url,
-				Width:  int(fileRecord.Width),
-				Height: int(fileRecord.Height),
-				Size:   fileRecord.Size,
-				Type:   fileRecord.Type,
-			})
+			postFiles = append(postFiles, fileutil.MetadataFromStoredObject(
+				fileRecord.Key,
+				fileRecord.Url,
+				int(fileRecord.Width),
+				int(fileRecord.Height),
+				fileRecord.Size,
+				fileRecord.Type,
+			))
 		}
 	}
 
+	completed = true
 	c.JSON(http.StatusCreated, PostResponse{
 		PostID:    strconv.FormatInt(int64(post.PostID), 10),
 		CatID:     strconv.FormatInt(int64(post.CatID), 10),
@@ -565,8 +582,10 @@ func (h *PostHandler) UpdatePostImages(c *gin.Context) {
 	uploaded := make([]*fileutil.FileMetadata, 0, len(files))
 	deleteUploaded := func() {
 		for _, photo := range uploaded {
-			if err := h.s3.Delete(ctx, photo.Key); err != nil {
-				slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+			for _, key := range fileutil.StoredKeys(photo.Key, photo.URL) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete uploaded S3 object", "key", key, "error", err)
+				}
 			}
 		}
 	}
@@ -628,8 +647,10 @@ func (h *PostHandler) UpdatePostImages(c *gin.Context) {
 	committed = true
 
 	for _, file := range existingFiles {
-		if err := h.s3.Delete(ctx, file.Key); err != nil {
-			slog.Error("failed to delete replaced S3 object", "key", file.Key, "error", err)
+		for _, key := range fileutil.StoredKeys(file.Key, file.Url) {
+			if err := h.s3.Delete(ctx, key); err != nil {
+				slog.Error("failed to delete replaced S3 object", "key", key, "error", err)
+			}
 		}
 	}
 	c.JSON(http.StatusOK, postResponseFromDB(post, newFiles))
@@ -700,8 +721,10 @@ func (h *PostHandler) DeletePost(c *gin.Context) {
 	// Clean up S3 objects - best effort, don't fail if S3 deletion errors
 	if h.s3 != nil {
 		for _, file := range files {
-			if err := h.s3.Delete(ctx, file.Key); err != nil {
-				slog.Error("failed to delete S3 object", "key", file.Key, "error", err)
+			for _, key := range fileutil.StoredKeys(file.Key, file.Url) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete S3 object", "key", key, "error", err)
+				}
 			}
 		}
 	}

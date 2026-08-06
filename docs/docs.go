@@ -455,7 +455,7 @@ const docTemplate = `{
             "get": {
                 "description": "Downloads a file by key from S3 storage",
                 "produces": [
-                    "application/octet-stream"
+                    "image/jpeg"
                 ],
                 "tags": [
                     "file"
@@ -1150,8 +1150,17 @@ const docTemplate = `{
                 "key": {
                     "type": "string"
                 },
+                "originalUrl": {
+                    "type": "string"
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
                 "size": {
                     "type": "integer"
+                },
+                "thumbnailUrl": {
+                    "type": "string"
                 },
                 "type": {
                     "type": "string"
@@ -1355,8 +1364,17 @@ const docTemplate = `{
                 "key": {
                     "type": "string"
                 },
+                "originalUrl": {
+                    "type": "string"
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
                 "size": {
                     "type": "integer"
+                },
+                "thumbnailUrl": {
+                    "type": "string"
                 },
                 "type": {
                     "type": "string"

@@ -121,25 +121,25 @@ func catResponseFromDB(cat db.Cat, files []db.File) CatResponse {
 	var galleryPhotos []FileMetadata
 
 	if len(files) > 0 {
-		titlePhoto = FileMetadata{
-			Key:    files[0].Key,
-			URL:    files[0].Url,
-			Width:  int(files[0].Width),
-			Height: int(files[0].Height),
-			Size:   files[0].Size,
-			Type:   files[0].Type,
-		}
+		titlePhoto = fileutil.MetadataFromStoredObject(
+			files[0].Key,
+			files[0].Url,
+			int(files[0].Width),
+			int(files[0].Height),
+			files[0].Size,
+			files[0].Type,
+		)
 		if len(files) > 1 {
 			galleryPhotos = make([]FileMetadata, len(files)-1)
 			for i, f := range files[1:] {
-				galleryPhotos[i] = FileMetadata{
-					Key:    f.Key,
-					URL:    f.Url,
-					Width:  int(f.Width),
-					Height: int(f.Height),
-					Size:   f.Size,
-					Type:   f.Type,
-				}
+				galleryPhotos[i] = fileutil.MetadataFromStoredObject(
+					f.Key,
+					f.Url,
+					int(f.Width),
+					int(f.Height),
+					f.Size,
+					f.Type,
+				)
 			}
 		}
 	}
@@ -286,7 +286,23 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 		e.InternalError(c, "failed to begin transaction")
 		return
 	}
-	defer tx.Rollback(ctx)
+	uploaded := make([]*fileutil.FileMetadata, 0, len(files))
+	deleteUploaded := func() {
+		for _, photo := range uploaded {
+			for _, key := range fileutil.StoredKeys(photo.Key, photo.URL) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete uploaded S3 object", "key", key, "error", err)
+				}
+			}
+		}
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			deleteUploaded()
+		}
+		tx.Rollback(ctx)
+	}()
 
 	txQueries := h.queries.WithTx(tx)
 
@@ -297,6 +313,8 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: err.Error()})
 		return
 	}
+
+	uploaded = append(uploaded, titlePhoto)
 
 	// Save title photo to DB with null cat_id
 	titleFile, err := txQueries.CreateFile(ctx, db.CreateFileParams{
@@ -328,6 +346,8 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: err.Error()})
 			return
 		}
+
+		uploaded = append(uploaded, photo)
 
 		galleryFile, err := txQueries.CreateFile(ctx, db.CreateFileParams{
 			UserID:  userID,
@@ -417,10 +437,10 @@ func (h *CatHandler) CreateCat(c *gin.Context) {
 
 	// Commit transaction
 	if err = tx.Commit(ctx); err != nil {
-		tx.Rollback(ctx)
 		e.InternalError(c, "failed to commit transaction")
 		return
 	}
+	committed = true
 
 	if galleryPhotos == nil {
 		galleryPhotos = []FileMetadata{}
@@ -759,8 +779,10 @@ func (h *CatHandler) UpdateCatTitlePhoto(c *gin.Context) {
 		return
 	}
 	deleteUploaded := func() {
-		if err := h.s3.Delete(ctx, photo.Key); err != nil {
-			slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+		for _, key := range fileutil.StoredKeys(photo.Key, photo.URL) {
+			if err := h.s3.Delete(ctx, key); err != nil {
+				slog.Error("failed to delete uploaded S3 object", "key", key, "error", err)
+			}
 		}
 	}
 
@@ -808,8 +830,10 @@ func (h *CatHandler) UpdateCatTitlePhoto(c *gin.Context) {
 	committed = true
 
 	if oldTitle != nil {
-		if err := h.s3.Delete(ctx, oldTitle.Key); err != nil {
-			slog.Error("failed to delete replaced S3 object", "key", oldTitle.Key, "error", err)
+		for _, key := range fileutil.StoredKeys(oldTitle.Key, oldTitle.Url) {
+			if err := h.s3.Delete(ctx, key); err != nil {
+				slog.Error("failed to delete replaced S3 object", "key", key, "error", err)
+			}
 		}
 	}
 	responseFiles := []db.File{newTitle}
@@ -890,8 +914,10 @@ func (h *CatHandler) UpdateCatImages(c *gin.Context) {
 	uploaded := make([]*fileutil.FileMetadata, 0, len(files))
 	deleteUploaded := func() {
 		for _, photo := range uploaded {
-			if err := h.s3.Delete(ctx, photo.Key); err != nil {
-				slog.Error("failed to delete uploaded S3 object", "key", photo.Key, "error", err)
+			for _, key := range fileutil.StoredKeys(photo.Key, photo.URL) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete uploaded S3 object", "key", key, "error", err)
+				}
 			}
 		}
 	}
@@ -952,8 +978,10 @@ func (h *CatHandler) UpdateCatImages(c *gin.Context) {
 	committed = true
 
 	for _, file := range existingFiles {
-		if err := h.s3.Delete(ctx, file.Key); err != nil {
-			slog.Error("failed to delete replaced S3 object", "key", file.Key, "error", err)
+		for _, key := range fileutil.StoredKeys(file.Key, file.Url) {
+			if err := h.s3.Delete(ctx, key); err != nil {
+				slog.Error("failed to delete replaced S3 object", "key", key, "error", err)
+			}
 		}
 	}
 	c.JSON(http.StatusOK, catResponseFromDB(cat, newFiles))
@@ -1025,8 +1053,10 @@ func (h *CatHandler) DeleteCat(c *gin.Context) {
 	// Clean up S3 objects - best effort, don't fail if S3 deletion errors
 	if h.s3 != nil {
 		for _, file := range files {
-			if err := h.s3.Delete(ctx, file.Key); err != nil {
-				slog.Error("failed to delete S3 object", "key", file.Key, "error", err)
+			for _, key := range fileutil.StoredKeys(file.Key, file.Url) {
+				if err := h.s3.Delete(ctx, key); err != nil {
+					slog.Error("failed to delete S3 object", "key", key, "error", err)
+				}
 			}
 		}
 	}
