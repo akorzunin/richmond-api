@@ -29,7 +29,9 @@ type RefreshRequest struct {
 }
 
 type UserResponse struct {
-	Login string `json:"login"`
+	ID        int32    `json:"id"`
+	Login     string   `json:"login"`
+	UserRoles []string `json:"userRoles"`
 }
 
 type TokenResponse struct {
@@ -41,6 +43,7 @@ type TokenResponse struct {
 const (
 	accessTokenTTL  = time.Hour
 	refreshTokenTTL = 30 * 24 * time.Hour
+	adminRole       = "ADMIN"
 )
 
 type Querier interface {
@@ -63,6 +66,19 @@ type UserHandler struct {
 
 func NewUserHandler(queries Querier) *UserHandler {
 	return &UserHandler{queries: queries}
+}
+
+func userResponseFromDB(user db.User) UserResponse {
+	roles := make([]string, 0, 1)
+	if user.IsAdmin {
+		roles = append(roles, adminRole)
+	}
+
+	return UserResponse{
+		ID:        user.UserID,
+		Login:     user.UserName,
+		UserRoles: roles,
+	}
 }
 
 // @Summary Create a new user
@@ -101,7 +117,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		e.InternalError(c, "failed to create user")
 		return
 	}
-	c.JSON(http.StatusCreated, UserResponse{Login: user.UserName})
+	c.JSON(http.StatusCreated, userResponseFromDB(user))
 }
 
 // @Summary Login
@@ -234,5 +250,5 @@ func (h *UserHandler) Get(c *gin.Context) {
 		e.NotFound(c, "user not found")
 		return
 	}
-	c.JSON(http.StatusOK, UserResponse{Login: user.UserName})
+	c.JSON(http.StatusOK, userResponseFromDB(user))
 }

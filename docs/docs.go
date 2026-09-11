@@ -1090,11 +1090,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "ownerId": {
+                    "type": "integer"
+                },
                 "titlePhoto": {
                     "$ref": "#/definitions/internal_api_cat.FileMetadata"
-                },
-                "userId": {
-                    "type": "integer"
                 },
                 "weight": {
                     "type": "number"
@@ -1342,8 +1342,17 @@ const docTemplate = `{
         "internal_api_user.UserResponse": {
             "type": "object",
             "properties": {
+                "id": {
+                    "type": "integer"
+                },
                 "login": {
                     "type": "string"
+                },
+                "userRoles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

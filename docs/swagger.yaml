@@ -19,10 +19,10 @@ definitions:
         type: string
       name:
         type: string
+      ownerId:
+        type: integer
       titlePhoto:
         $ref: '#/definitions/internal_api_cat.FileMetadata'
-      userId:
-        type: integer
       weight:
         type: number
     type: object
@@ -183,8 +183,14 @@ definitions:
     type: object
   internal_api_user.UserResponse:
     properties:
+      id:
+        type: integer
       login:
         type: string
+      userRoles:
+        items:
+          type: string
+        type: array
     type: object
   richmond-api_internal_api_errors.ErrorResponse:
     properties:

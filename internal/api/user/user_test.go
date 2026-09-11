@@ -176,6 +176,42 @@ func TestCreateUser_Success(t *testing.T) {
 	}
 }
 
+func TestGetUserResponse(t *testing.T) {
+	mock := newMockQuerier()
+	mock.users["admin"] = db.User{
+		UserID:   42,
+		UserName: "admin",
+		IsAdmin:  true,
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	handler := NewUserHandler(mock)
+	router.GET("/api/v1/user", func(c *gin.Context) {
+		c.Set("user_id", int32(42))
+		handler.Get(c)
+	})
+
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/user", nil)
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", res.Code, res.Body.String())
+	}
+
+	var response UserResponse
+	if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if response.ID != 42 {
+		t.Errorf("expected user ID 42, got %d", response.ID)
+	}
+	if len(response.UserRoles) != 1 || response.UserRoles[0] != "ADMIN" {
+		t.Errorf("expected user roles [ADMIN], got %#v", response.UserRoles)
+	}
+}
+
 func TestCreateUser_UserExists(t *testing.T) {
 	mock := newMockQuerier()
 	// Pre-add a user

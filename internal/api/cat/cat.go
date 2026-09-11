@@ -57,7 +57,7 @@ type CreateCatResponse struct {
 // CatResponse represents a cat with photos
 type CatResponse struct {
 	CatID         int32          `json:"catId"`
-	UserID        int32          `json:"userId"`
+	OwnerID       int32          `json:"ownerId"`
 	Name          string         `json:"name"`
 	BirthDate     string         `json:"birthDate"`
 	Breed         string         `json:"breed"`
@@ -156,7 +156,7 @@ func catResponseFromDB(cat db.Cat, files []db.File) CatResponse {
 
 	return CatResponse{
 		CatID:         cat.CatID,
-		UserID:        cat.UserID,
+		OwnerID:       cat.UserID,
 		Name:          cat.Name,
 		BirthDate:     birthDate,
 		Breed:         cat.Breed,

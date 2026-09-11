@@ -173,6 +173,9 @@ func TestGetCat_Success(t *testing.T) {
 	if resp.Name != "Whiskers" {
 		t.Errorf("expected cat name Whiskers, got %s", resp.Name)
 	}
+	if resp.OwnerID != 42 {
+		t.Errorf("expected cat owner ID 42, got %d", resp.OwnerID)
+	}
 }
 
 func TestGetCat_NotFound(t *testing.T) {
