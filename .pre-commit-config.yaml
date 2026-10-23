@@ -23,7 +23,7 @@ repos:
         files: ^(sqlc\.yaml|internal/db/(query|schema)/)
       - id: generate-swagger
         name: regenerate swagger docs
-        entry: bash -c 'set -e; if command -v swag >/dev/null; then swag init --parseDependency --parseInternal -g cmd/main.go; else go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseDependency --parseInternal -g cmd/main.go; fi; git add docs/docs.go docs/swagger.json docs/swagger.yaml'
+        entry: bash -c 'set -e; go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseDependency --parseInternal -g cmd/main.go; git add docs/docs.go docs/swagger.json docs/swagger.yaml'
         language: system
         pass_filenames: false
         files: ^(cmd/|internal/api/)

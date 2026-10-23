@@ -213,8 +213,9 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		return
 	}
 
-	// Validate cat ownership
-	if cat.UserID != userID {
+	// Allow cat owners and admins to create posts.
+	isAdmin, _ := c.Get("is_admin")
+	if cat.UserID != userID && isAdmin != true {
 		c.JSON(
 			http.StatusForbidden,
 			e.ErrorResponse{Error: "you do not own this cat"},

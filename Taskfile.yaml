@@ -41,16 +41,12 @@ tasks:
       - cmd: cp .env.example .env
         if: '[ ! -f ".env" ]'
       - cmd: go mod tidy
-      - cmd: go install github.com/swaggo/swag/cmd/swag@v1.16.6
-        if: '[ -z "$(which swag)" ]'
       - cmd: go install github.com/air-verse/air@latest
         if: '[ -z "$(which air)" ]'
       - cmd: go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
         if: '[ -z "$(which sqlc)" ]'
       - cmd: go install github.com/pressly/goose/v3/cmd/goose@latest
         if: '[ -z "$(which goose)" ]'
-      - cmd: echo "Add ~/go/bin to PATH"; exit 1
-        if: '[ -z "$(which swag)" ]'
       - cmd: go install github.com/rakyll/gotest@latest
         if: '[ -z "$(which gotest)" ]'
 
@@ -71,7 +67,7 @@ tasks:
       - setup
     cmds:
       - sqlc generate
-      - swag init --parseDependency --parseInternal -g cmd/main.go
+      - go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseDependency --parseInternal -g cmd/main.go
 
   compose-dev:
     desc: Run dev server

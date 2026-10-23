@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"richmond-api/internal/api/auth"
 	"richmond-api/internal/db"
 	"richmond-api/tests"
 
@@ -258,6 +259,53 @@ func TestCreatePost_CatNotOwned(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		bodyText, _ := io.ReadAll(w.Body)
 		t.Errorf("expected status 403, got %d: %s", w.Code, bodyText)
+	}
+}
+
+func TestCreatePost_OtherUsersCat(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		isAdmin    bool
+		wantStatus int
+	}{
+		{name: "admin", isAdmin: true, wantStatus: http.StatusCreated},
+		{name: "regular user", wantStatus: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockQuerier := tests.NewMockPostQuerier()
+			mockQuerier.AddCat(db.Cat{CatID: 99, UserID: 99, Name: "OtherUserCat"})
+			handler := NewPostHandler(mockQuerier, tests.NewMockS3Uploader(), "test-bucket")
+
+			authQuerier := tests.NewMockQuerier()
+			authQuerier.AddSession("test-token", db.Session{UserID: 42, Token: "test-token"})
+			if tc.isAdmin {
+				authQuerier.SetAdmin(42)
+			}
+			router := setupTestRouter(handler)
+			router.Use(auth.Middleware(authQuerier))
+			router.POST("/api/v1/post/new", handler.CreatePost)
+
+			req, err := createMultipartRequest("POST", "/api/v1/post/new",
+				`{"catId":"99","title":"Test","body":"Body"}`, "cat.jpg")
+			if err != nil {
+				t.Fatalf("failed to create request: %v", err)
+			}
+			addAuthHeader(req)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("expected status %d, got %d: %s", tc.wantStatus, w.Code, w.Body.String())
+			}
+			if tc.wantStatus == http.StatusCreated {
+				var post PostResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &post); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+				if post.CatID != "99" || post.UserID != 42 || len(post.Photos) != 1 {
+					t.Errorf("unexpected post: %+v", post)
+				}
+			}
+		})
 	}
 }
 

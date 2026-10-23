@@ -44,7 +44,6 @@ Install Dependencies
 
 ```bash
 go mod download
-go install github.com/swaggo/swag/v2/cmd/swag@latest
 go install github.com/air-verse/air@latest
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 go install github.com/pressly/goose/v3/cmd/goose@latest
@@ -53,12 +52,12 @@ go install github.com/pressly/goose/v3/cmd/goose@latest
 After adding/modifying endpoints, regenerate the OpenAPI spec:
 
 ```bash
-swag init -g cmd/main.go --parseDependency --parseInternal
+go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/main.go --parseDependency --parseInternal
 ```
 
 This generates:
 
-- `docs/swagger.json` - OpenAPI 3.1 spec
+- `docs/swagger.json` - Swagger 2.0 spec
 - `docs/docs.go` - Go bindings (don't edit manually)
 
 Docs at:
