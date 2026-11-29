@@ -93,29 +93,6 @@ func (q *Queries) GetCatByID(ctx context.Context, catID int32) (Cat, error) {
 	return i, err
 }
 
-const getCatOfWeek = `-- name: GetCatOfWeek :one
-SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week FROM cats WHERE is_cat_of_week = TRUE LIMIT 1
-`
-
-func (q *Queries) GetCatOfWeek(ctx context.Context) (Cat, error) {
-	row := q.db.QueryRow(ctx, getCatOfWeek)
-	var i Cat
-	err := row.Scan(
-		&i.CatID,
-		&i.UserID,
-		&i.Name,
-		&i.BirthDate,
-		&i.Breed,
-		&i.Weight,
-		&i.Habits,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Description,
-		&i.IsCatOfWeek,
-	)
-	return i, err
-}
-
 const listCats = `-- name: ListCats :many
 SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2
 `
@@ -181,7 +158,8 @@ func (q *Queries) ResetCatOfWeek(ctx context.Context) error {
 }
 
 const setCatOfWeek = `-- name: SetCatOfWeek :one
-UPDATE cats SET is_cat_of_week = TRUE, updated_at = NOW()
+UPDATE cats
+SET is_cat_of_week = TRUE, updated_at = NOW()
 WHERE cats.cat_id = $1
 RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week
 `
