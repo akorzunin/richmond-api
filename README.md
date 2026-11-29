@@ -8,7 +8,7 @@ Backend for richmond app from <https://github.com/Lokrand/richmond>
 go run main.go
 ```
 
-build binary
+build binaryyyy
 
 ```bash
 go build -o ./build/richmond-api
