@@ -18,7 +18,7 @@ WITH reset AS (
 )
 UPDATE cats
 SET is_cat_of_week = TRUE, updated_at = NOW()
-WHERE cat_id = $1
+WHERE cats.cat_id = $1
 RETURNING *;
 
 -- name: UpdateCat :one

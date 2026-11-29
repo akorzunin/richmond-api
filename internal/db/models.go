@@ -25,7 +25,7 @@ type Cat struct {
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
 	// Description of cat
 	Description string `json:"description"`
-	IsCatOfWeek bool `json:"is_cat_of_week"`
+	IsCatOfWeek bool   `json:"is_cat_of_week"`
 }
 
 type File struct {
