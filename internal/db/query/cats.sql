@@ -9,6 +9,18 @@ RETURNING *;
 -- name: ListCats :many
 SELECT * FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2;
 
+-- name: GetCatOfWeek :one
+SELECT * FROM cats WHERE is_cat_of_week = TRUE LIMIT 1;
+
+-- name: SetCatOfWeek :one
+WITH reset AS (
+    UPDATE cats SET is_cat_of_week = FALSE WHERE is_cat_of_week = TRUE
+)
+UPDATE cats
+SET is_cat_of_week = TRUE, updated_at = NOW()
+WHERE cats.cat_id = $1
+RETURNING *;
+
 -- name: UpdateCat :one
 UPDATE cats
 SET name = COALESCE($2, name),

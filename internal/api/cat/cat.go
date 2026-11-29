@@ -27,6 +27,8 @@ type Querier interface {
 	DeleteSession(ctx context.Context, token string) error
 	DeleteUserSessions(ctx context.Context, userID int32) error
 	ListCats(ctx context.Context, arg db.ListCatsParams) ([]db.Cat, error)
+	GetCatOfWeek(ctx context.Context) (db.Cat, error)
+	SetCatOfWeek(ctx context.Context, catID int32) (db.Cat, error)
 	UpdateCat(ctx context.Context, arg db.UpdateCatParams) (db.Cat, error)
 	DeleteCat(ctx context.Context, arg db.DeleteCatParams) error
 	GetFilesByCatID(ctx context.Context, catID pgtype.Int4) ([]db.File, error)
@@ -64,6 +66,7 @@ type CatResponse struct {
 	Weight        float64        `json:"weight"`
 	Habits        string         `json:"habits"`
 	Description   string         `json:"description"`
+	IsCatOfWeek   bool           `json:"isCatOfWeek"`
 	CreatedAt     string         `json:"createdAt"`
 	TitlePhoto    FileMetadata   `json:"titlePhoto"`
 	GalleryPhotos []FileMetadata `json:"galleryPhotos"`
@@ -163,10 +166,68 @@ func catResponseFromDB(cat db.Cat, files []db.File) CatResponse {
 		Weight:        cat.Weight,
 		Habits:        cat.Habits,
 		Description:   cat.Description,
+		IsCatOfWeek:   cat.IsCatOfWeek,
 		CreatedAt:     createdAt,
 		TitlePhoto:    titlePhoto,
 		GalleryPhotos: galleryPhotos,
 	}
+}
+
+// GetCatOfWeek handles GET /api/v1/cat/of-week.
+// @Summary Get the cat of the week
+// @Tags cat
+// @Produce json
+// @Success 200 {object} CatResponse
+// @Failure 404 {object} e.ErrorResponse
+// @Router /api/v1/cat/of-week [get]
+func (h *CatHandler) GetCatOfWeek(c *gin.Context) {
+	cat, err := h.queries.GetCatOfWeek(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat of the week not selected"})
+		return
+	}
+	files, err := h.queries.GetFilesByCatID(c.Request.Context(), pgtype.Int4{Int32: cat.CatID, Valid: true})
+	if err != nil {
+		e.InternalError(c, "failed to fetch cat files")
+		return
+	}
+	c.JSON(http.StatusOK, catResponseFromDB(cat, files))
+}
+
+// SetCatOfWeek handles PUT /api/v1/cat/:id/of-week.
+// @Summary Set a cat of the week
+// @Description Selects one cat to feature on the home page. Admin only.
+// @Tags cat
+// @Produce json
+// @Param id path int true "Cat ID"
+// @Success 200 {object} CatResponse
+// @Failure 401 {object} e.ErrorResponse
+// @Failure 403 {object} e.ErrorResponse
+// @Failure 404 {object} e.ErrorResponse
+// @Router /api/v1/cat/{id}/of-week [put]
+// @Security BearerAuth
+// @Param Authorization header string true "Insert your access token"
+func (h *CatHandler) SetCatOfWeek(c *gin.Context) {
+	if isAdmin, _ := c.Get("is_admin"); isAdmin != true {
+		c.JSON(http.StatusForbidden, e.ErrorResponse{Error: "admin access required"})
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "invalid cat id"})
+		return
+	}
+	cat, err := h.queries.SetCatOfWeek(c.Request.Context(), int32(id))
+	if err != nil {
+		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
+		return
+	}
+	files, err := h.queries.GetFilesByCatID(c.Request.Context(), pgtype.Int4{Int32: cat.CatID, Valid: true})
+	if err != nil {
+		e.InternalError(c, "failed to fetch cat files")
+		return
+	}
+	c.JSON(http.StatusOK, catResponseFromDB(cat, files))
 }
 
 // CreateCat handles POST /api/v1/cat/new
