@@ -285,6 +285,12 @@ func (m *MockTxQuerier) CreateCat(
 	return db.Cat{CatID: 1}, nil
 }
 
+func (m *MockTxQuerier) ResetCatOfWeek(ctx context.Context) error { return nil }
+
+func (m *MockTxQuerier) SetCatOfWeek(ctx context.Context, catID int32) (db.Cat, error) {
+	return db.Cat{CatID: catID, IsCatOfWeek: true}, nil
+}
+
 // MockPool implements the tx.Pool interface for testing
 type MockPool struct {
 	tx *MockTx

@@ -219,7 +219,24 @@ func (h *CatHandler) SetCatOfWeek(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, e.ErrorResponse{Error: "invalid cat id"})
 		return
 	}
-	cat, err := h.queries.SetCatOfWeek(c.Request.Context(), int32(id))
+	ctx := c.Request.Context()
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		e.InternalError(c, "failed to begin cat of the week transaction")
+		return
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+	txQueries := h.queries.WithTx(tx)
+	if err := txQueries.ResetCatOfWeek(ctx); err != nil {
+		e.InternalError(c, "failed to reset cat of the week")
+		return
+	}
+	cat, err := txQueries.SetCatOfWeek(ctx, int32(id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
@@ -228,6 +245,11 @@ func (h *CatHandler) SetCatOfWeek(c *gin.Context) {
 		e.InternalError(c, "failed to set cat of the week")
 		return
 	}
+	if err := tx.Commit(ctx); err != nil {
+		e.InternalError(c, "failed to commit cat of the week")
+		return
+	}
+	committed = true
 	files, err := h.queries.GetFilesByCatID(c.Request.Context(), pgtype.Int4{Int32: cat.CatID, Valid: true})
 	if err != nil {
 		e.InternalError(c, "failed to fetch cat files")

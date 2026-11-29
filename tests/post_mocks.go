@@ -60,6 +60,12 @@ func (m *MockPostQuerier) CreateCat(
 	return db.Cat{}, errors.New("not implemented")
 }
 
+func (m *MockPostQuerier) ResetCatOfWeek(ctx context.Context) error { return nil }
+
+func (m *MockPostQuerier) SetCatOfWeek(ctx context.Context, catID int32) (db.Cat, error) {
+	return db.Cat{CatID: catID, IsCatOfWeek: true}, nil
+}
+
 // DeleteFileByID implements db.TxQuerier.
 func (m *MockPostQuerier) DeleteFileByID(ctx context.Context, id int32) error {
 	files := m.files[:0]
