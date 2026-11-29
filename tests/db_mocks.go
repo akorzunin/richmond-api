@@ -42,6 +42,31 @@ func (m *MockQuerier) ListCats(
 	return m.cats[offset:end], nil
 }
 
+func (m *MockQuerier) GetCatOfWeek(ctx context.Context) (db.Cat, error) {
+	for _, cat := range m.cats {
+		if cat.IsCatOfWeek {
+			return cat, nil
+		}
+	}
+	return db.Cat{}, errors.New("cat of the week not found")
+}
+
+func (m *MockQuerier) SetCatOfWeek(ctx context.Context, catID int32) (db.Cat, error) {
+	found := false
+	for i := range m.cats {
+		if m.cats[i].CatID == catID {
+			found = true
+			m.cats[i].IsCatOfWeek = true
+		} else {
+			m.cats[i].IsCatOfWeek = false
+		}
+	}
+	if !found {
+		return db.Cat{}, errors.New("cat not found")
+	}
+	return m.GetCatOfWeek(ctx)
+}
+
 // UpdateCat implements cat.Querier.
 func (m *MockQuerier) UpdateCat(
 	ctx context.Context,

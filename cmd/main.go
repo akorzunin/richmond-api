@@ -76,11 +76,13 @@ func main() {
 	// Cat API
 	catGroup := r.Group("/api/v1/cat")
 	catGroup.GET("/all", catHandler.ListCats)
+	catGroup.GET("/of-week", catHandler.GetCatOfWeek)
 	catGroup.GET("/:id", catHandler.GetCat)
 	catGroup.POST("/new", auth.Middleware(queries), catHandler.CreateCat)
 	catGroup.PUT("/:id", auth.Middleware(queries), catHandler.UpdateCat)
 	catGroup.PUT("/:id/images", auth.Middleware(queries), catHandler.UpdateCatImages)
 	catGroup.PUT("/:id/title-photo", auth.Middleware(queries), catHandler.UpdateCatTitlePhoto)
+	catGroup.PUT("/:id/of-week", auth.Middleware(queries), catHandler.SetCatOfWeek)
 	catGroup.DELETE("/:id", auth.Middleware(queries), catHandler.DeleteCat)
 
 	// Post API

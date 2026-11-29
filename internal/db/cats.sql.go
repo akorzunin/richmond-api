@@ -14,7 +14,7 @@ import (
 const createCat = `-- name: CreateCat :one
 INSERT INTO cats (user_id, name, birth_date, breed, weight, habits, description)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description
+RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week
 `
 
 type CreateCatParams struct {
@@ -49,6 +49,7 @@ func (q *Queries) CreateCat(ctx context.Context, arg CreateCatParams) (Cat, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.IsCatOfWeek,
 	)
 	return i, err
 }
@@ -70,7 +71,7 @@ func (q *Queries) DeleteCat(ctx context.Context, arg DeleteCatParams) error {
 }
 
 const getCatByID = `-- name: GetCatByID :one
-SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description FROM cats WHERE cat_id = $1
+SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week FROM cats WHERE cat_id = $1
 `
 
 func (q *Queries) GetCatByID(ctx context.Context, catID int32) (Cat, error) {
@@ -87,12 +88,13 @@ func (q *Queries) GetCatByID(ctx context.Context, catID int32) (Cat, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.IsCatOfWeek,
 	)
 	return i, err
 }
 
 const listCats = `-- name: ListCats :many
-SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2
+SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week FROM cats ORDER BY created_at DESC LIMIT $1 OFFSET $2
 `
 
 type ListCatsParams struct {
@@ -120,6 +122,7 @@ func (q *Queries) ListCats(ctx context.Context, arg ListCatsParams) ([]Cat, erro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Description,
+			&i.IsCatOfWeek,
 		); err != nil {
 			return nil, err
 		}
@@ -129,6 +132,39 @@ func (q *Queries) ListCats(ctx context.Context, arg ListCatsParams) ([]Cat, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const getCatOfWeek = `-- name: GetCatOfWeek :one
+SELECT cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week FROM cats WHERE is_cat_of_week = TRUE LIMIT 1
+`
+
+func (q *Queries) GetCatOfWeek(ctx context.Context) (Cat, error) {
+	row := q.db.QueryRow(ctx, getCatOfWeek)
+	var i Cat
+	err := row.Scan(
+		&i.CatID, &i.UserID, &i.Name, &i.BirthDate, &i.Breed, &i.Weight,
+		&i.Habits, &i.CreatedAt, &i.UpdatedAt, &i.Description, &i.IsCatOfWeek,
+	)
+	return i, err
+}
+
+const setCatOfWeek = `-- name: SetCatOfWeek :one
+WITH reset AS (
+    UPDATE cats SET is_cat_of_week = FALSE WHERE is_cat_of_week = TRUE
+)
+UPDATE cats SET is_cat_of_week = TRUE, updated_at = NOW()
+WHERE cat_id = $1
+RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week
+`
+
+func (q *Queries) SetCatOfWeek(ctx context.Context, catID int32) (Cat, error) {
+	row := q.db.QueryRow(ctx, setCatOfWeek, catID)
+	var i Cat
+	err := row.Scan(
+		&i.CatID, &i.UserID, &i.Name, &i.BirthDate, &i.Breed, &i.Weight,
+		&i.Habits, &i.CreatedAt, &i.UpdatedAt, &i.Description, &i.IsCatOfWeek,
+	)
+	return i, err
 }
 
 const updateCat = `-- name: UpdateCat :one
@@ -143,7 +179,7 @@ SET name = COALESCE($2, name),
 WHERE cat_id = $1 AND (
     cats.user_id = $8 OR EXISTS (SELECT 1 FROM users WHERE users.user_id = $8 AND is_admin)
 )
-RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description
+RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week
 `
 
 type UpdateCatParams struct {
@@ -180,6 +216,7 @@ func (q *Queries) UpdateCat(ctx context.Context, arg UpdateCatParams) (Cat, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.IsCatOfWeek,
 	)
 	return i, err
 }
