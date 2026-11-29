@@ -156,6 +156,7 @@ func (q *Queries) ListCats(ctx context.Context, arg ListCatsParams) ([]Cat, erro
 	}
 	return items, nil
 }
+
 const resetCatOfWeek = `-- name: ResetCatOfWeek :exec
 UPDATE cats SET is_cat_of_week = FALSE WHERE is_cat_of_week = TRUE
 `
