@@ -17,6 +17,8 @@ definitions:
         type: array
       habits:
         type: string
+      isCatOfWeek:
+        type: boolean
       name:
         type: string
       ownerId:
@@ -390,6 +392,44 @@ paths:
       summary: Replace a cat's photos
       tags:
       - cat
+  /api/v1/cat/{id}/of-week:
+    put:
+      description: Selects one cat to feature on the home page. Admin only.
+      parameters:
+      - description: Cat ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Insert your access token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api_cat.CatResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Set a cat of the week
+      tags:
+      - cat
   /api/v1/cat/{id}/title-photo:
     put:
       consumes:
@@ -509,6 +549,22 @@ paths:
       security:
       - BearerAuth: []
       summary: Create a new cat
+      tags:
+      - cat
+  /api/v1/cat/of-week:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api_cat.CatResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+      summary: Get the cat of the week
       tags:
       - cat
   /api/v1/file/{key}:
