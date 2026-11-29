@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -12,8 +13,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Run prek
         uses: j178/prek-action@v1
+      - name: Verify generated files are committed
+        if: always()
+        run: |
+          # Hooks stage generated files, so check the index as well as the working tree.
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Generated files or hook fixes are missing from the commit. Run prek run --all-files locally and commit the results."
+            git status --short
+            git diff HEAD --
+            exit 1
+          fi
 
   test:
     name: Test 🧪
