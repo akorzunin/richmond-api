@@ -154,6 +154,7 @@ WITH reset AS (
 )
 UPDATE cats SET is_cat_of_week = TRUE, updated_at = NOW()
 WHERE cats.cat_id = $1
+  AND (SELECT count(*) FROM reset) >= 0
 RETURNING cat_id, user_id, name, birth_date, breed, weight, habits, created_at, updated_at, description, is_cat_of_week
 `
 

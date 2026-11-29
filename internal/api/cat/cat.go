@@ -3,6 +3,7 @@ package cat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	e "richmond-api/internal/api/errors"
@@ -219,7 +221,11 @@ func (h *CatHandler) SetCatOfWeek(c *gin.Context) {
 	}
 	cat, err := h.queries.SetCatOfWeek(c.Request.Context(), int32(id))
 	if err != nil {
-		c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
+		if errors.Is(err, pgx.ErrNoRows) {
+			c.JSON(http.StatusNotFound, e.ErrorResponse{Error: "cat not found"})
+			return
+		}
+		e.InternalError(c, "failed to set cat of the week")
 		return
 	}
 	files, err := h.queries.GetFilesByCatID(c.Request.Context(), pgtype.Int4{Int32: cat.CatID, Valid: true})

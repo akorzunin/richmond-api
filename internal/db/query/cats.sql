@@ -19,6 +19,8 @@ WITH reset AS (
 UPDATE cats
 SET is_cat_of_week = TRUE, updated_at = NOW()
 WHERE cats.cat_id = $1
+  -- Force the reset CTE to complete before the new TRUE value is written.
+  AND (SELECT count(*) FROM reset) >= 0
 RETURNING *;
 
 -- name: UpdateCat :one
