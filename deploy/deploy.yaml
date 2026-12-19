@@ -53,6 +53,7 @@
         chdir: "{{ project_dir }}"
       environment:
         IMAGE_TAG: "{{ IMAGE_TAG }}"
+        AI_WORKER_TOKEN: "{{ AI_WORKER_TOKEN | default('') }}"
         AUTH_USER: "{{ AUTH_USER }}"
         AUTH_PASS: "{{ AUTH_PASS }}"
       register: out

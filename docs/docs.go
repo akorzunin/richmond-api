@@ -593,6 +593,145 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/neurocats/jobs": {
+            "get": {
+                "tags": [
+                    "neurocats"
+                ],
+                "summary": "List your recent mood edits",
+                "operationId": "moodHistory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_api_neurocats.Job"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "neurocats"
+                ],
+                "summary": "Queue a mood edit of one of your cat photos",
+                "operationId": "enqueueMood",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Photo and preset",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_neurocats.MoodRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/richmond-api_internal_api_errors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/richmond-api_internal_api_errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/richmond-api_internal_api_errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/richmond-api_internal_api_errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/neurocats/jobs/{id}/image": {
+            "get": {
+                "produces": [
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "neurocats"
+                ],
+                "summary": "Download your generated photo",
+                "operationId": "moodImage",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Job ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/neurocats/status": {
+            "get": {
+                "tags": [
+                    "neurocats"
+                ],
+                "summary": "Get mood generator availability",
+                "operationId": "moodWorkerStatus",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_neurocats.WorkerStatus"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/post/all": {
             "get": {
                 "description": "Lists posts with pagination (no auth required)",
@@ -1307,6 +1446,73 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_neurocats.Job": {
+            "type": "object",
+            "required": [
+                "catName",
+                "createdAt",
+                "id",
+                "mood",
+                "photoKey",
+                "status"
+            ],
+            "properties": {
+                "catName": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "mood": {
+                    "type": "string"
+                },
+                "photoKey": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_neurocats.MoodRequest": {
+            "type": "object",
+            "required": [
+                "mood",
+                "photoKey"
+            ],
+            "properties": {
+                "mood": {
+                    "type": "string",
+                    "enum": [
+                        "angry",
+                        "happy",
+                        "scared",
+                        "tired",
+                        "judging",
+                        "zoomies",
+                        "guilty"
+                    ]
+                },
+                "photoKey": {
+                    "type": "string",
+                    "maxLength": 1024
+                }
+            }
+        },
+        "internal_api_neurocats.WorkerStatus": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
                     "type": "string"
                 }
             }

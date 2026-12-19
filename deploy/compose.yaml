@@ -10,6 +10,7 @@ services:
       - postgres
       - rustfs
     environment:
+      - AI_WORKER_TOKEN=${AI_WORKER_TOKEN:-}
       - PG_ADDRESS=postgres:5432
       - PG_USER=${AUTH_USER}
       - PG_PASS=${AUTH_PASS}

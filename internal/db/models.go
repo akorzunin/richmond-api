@@ -52,6 +52,25 @@ type File struct {
 	IsTitle   bool             `json:"is_title"`
 }
 
+type MoodJob struct {
+	ID        int32              `json:"id"`
+	UserID    int32              `json:"user_id"`
+	FileID    int32              `json:"file_id"`
+	Mood      string             `json:"mood"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Lease     string             `json:"lease"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	Attempts  int32              `json:"attempts"`
+	Result    []byte             `json:"result"`
+}
+
+type MoodWorker struct {
+	Singleton bool               `json:"singleton"`
+	Ready     bool               `json:"ready"`
+	SeenAt    pgtype.Timestamptz `json:"seen_at"`
+}
+
 type Post struct {
 	PostID int32 `json:"post_id"`
 	UserID int32 `json:"user_id"`

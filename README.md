@@ -27,6 +27,12 @@ gotest ./... -v
 AUTH_USER=admin AUTH_PASS=admin docker compose -f ./deploy/compose.yaml up -d rustfs postgres
 ```
 
+### Neurocats
+
+Apply migration `010_neurocats.sql` with the other migrations. Generate a separate `AI_WORKER_TOKEN` (`openssl rand -hex 32`) and set it in the API process and the `../richmond-ai` worker's `.env`. For Workstation, set the `AI_WORKER_TOKEN` secret in the `main` GitHub environment and deploy. Without it the worker routes reject all requests. Never put this secret in the SPA.
+
+The worker polls `/api/v1/neurocats/worker/poll` over HTTPS. Only the owning account can enqueue gallery photos or retrieve results. One active job per account; the 12 latest jobs include private JPEGs (up to 1 MiB each) in PostgreSQL. Removing a source photo removes its jobs. To run the queue integration test, set `MOOD_TEST_DATABASE_URL` to a migrated disposable database and run `go test ./internal/api/neurocats`.
+
 ### Backfill image variants
 
 After enabling image optimization, run the one-shot backfill. It downloads each

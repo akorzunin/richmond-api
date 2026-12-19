@@ -108,6 +108,54 @@ definitions:
       message:
         type: string
     type: object
+  internal_api_neurocats.Job:
+    properties:
+      catName:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: integer
+      mood:
+        type: string
+      photoKey:
+        type: string
+      status:
+        type: string
+    required:
+    - catName
+    - createdAt
+    - id
+    - mood
+    - photoKey
+    - status
+    type: object
+  internal_api_neurocats.MoodRequest:
+    properties:
+      mood:
+        enum:
+        - angry
+        - happy
+        - scared
+        - tired
+        - judging
+        - zoomies
+        - guilty
+        type: string
+      photoKey:
+        maxLength: 1024
+        type: string
+    required:
+    - mood
+    - photoKey
+    type: object
+  internal_api_neurocats.WorkerStatus:
+    properties:
+      status:
+        type: string
+    required:
+    - status
+    type: object
   internal_api_post.ListPostsResponse:
     properties:
       limit:
@@ -606,6 +654,98 @@ paths:
       summary: Download a file from S3
       tags:
       - file
+  /api/v1/neurocats/jobs:
+    get:
+      operationId: moodHistory
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_api_neurocats.Job'
+            type: array
+      summary: List your recent mood edits
+      tags:
+      - neurocats
+    post:
+      consumes:
+      - application/json
+      operationId: enqueueMood
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Photo and preset
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_neurocats.MoodRequest'
+      responses:
+        "202":
+          description: Accepted
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/richmond-api_internal_api_errors.ErrorResponse'
+      summary: Queue a mood edit of one of your cat photos
+      tags:
+      - neurocats
+  /api/v1/neurocats/jobs/{id}/image:
+    get:
+      operationId: moodImage
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Job ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - image/jpeg
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      summary: Download your generated photo
+      tags:
+      - neurocats
+  /api/v1/neurocats/status:
+    get:
+      operationId: moodWorkerStatus
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api_neurocats.WorkerStatus'
+      summary: Get mood generator availability
+      tags:
+      - neurocats
   /api/v1/post/{id}:
     delete:
       description: Deletes a post by ID (auth required, must be owner or admin)

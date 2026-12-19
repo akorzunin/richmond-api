@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	"github.com/minio/minio-go/v7"
@@ -14,6 +15,7 @@ import (
 	"richmond-api/internal/api/cors"
 	"richmond-api/internal/api/file"
 	h "richmond-api/internal/api/health"
+	"richmond-api/internal/api/neurocats"
 	"richmond-api/internal/api/post"
 	"richmond-api/internal/api/tx"
 	"richmond-api/internal/api/user"
@@ -72,6 +74,8 @@ func main() {
 
 	// File API
 	r.GET("/api/v1/file/*key", fileHandler.Download)
+
+	neurocats.Register(r.Group("/api/v1/neurocats"), queries, os.Getenv("AI_WORKER_TOKEN"))
 
 	// Cat API
 	catGroup := r.Group("/api/v1/cat")

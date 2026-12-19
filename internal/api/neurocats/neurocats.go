@@ -1,0 +1,145 @@
+package neurocats
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"richmond-api/internal/api/auth"
+	e "richmond-api/internal/api/errors"
+	"richmond-api/internal/db"
+)
+
+type handler struct{ queries *db.Queries }
+
+func Register(group *gin.RouterGroup, queries *db.Queries, token string) {
+	h := handler{queries}
+	group.GET("/status", h.status)
+	jobs := group.Group("/jobs", auth.Middleware(queries))
+	jobs.POST("", h.enqueue)
+	jobs.GET("", h.history)
+	jobs.GET("/:id/image", h.image)
+	worker := group.Group("/worker", workerAuth(token))
+	worker.POST("/poll", h.poll)
+	worker.POST("/result", h.result)
+	worker.POST("/fail", h.fail)
+}
+
+type WorkerStatus struct {
+	Status string `json:"status" binding:"required"`
+}
+
+// @Summary Get mood generator availability
+// @ID moodWorkerStatus
+// @Tags neurocats
+// @Success 200 {object} WorkerStatus
+// @Router /api/v1/neurocats/status [get]
+func (h handler) status(c *gin.Context) {
+	status, err := h.queries.MoodWorkerStatus(c.Request.Context())
+	if err != nil {
+		e.InternalError(c, "failed to check worker")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, WorkerStatus{status})
+}
+
+type MoodRequest struct {
+	PhotoKey string `json:"photoKey" binding:"required,max=1024"`
+	Mood     string `json:"mood" binding:"required,oneof=angry happy scared tired judging zoomies guilty"`
+}
+
+// @Summary Queue a mood edit of one of your cat photos
+// @ID enqueueMood
+// @Tags neurocats
+// @Accept json
+// @Param Authorization header string true "Bearer token"
+// @Param request body MoodRequest true "Photo and preset"
+// @Success 202
+// @Failure 400,401,404,409 {object} e.ErrorResponse
+// @Router /api/v1/neurocats/jobs [post]
+func (h handler) enqueue(c *gin.Context) {
+	var req MoodRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	if c.ShouldBindJSON(&req) != nil {
+		e.BadRequest(c, "invalid photo or mood")
+		return
+	}
+	_, err := h.queries.EnqueueMood(c.Request.Context(), db.EnqueueMoodParams{
+		UserID: c.GetInt32("user_id"), PhotoKey: req.PhotoKey, Mood: req.Mood,
+	})
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		e.NotFound(c, "cat photo not found")
+	case errors.As(err, &pgErr) && pgErr.ConstraintName == "mood_jobs_active":
+		e.Conflict(c, "a generation is already in progress")
+	case err != nil:
+		e.InternalError(c, "failed to enqueue mood")
+	default:
+		c.Status(http.StatusAccepted)
+	}
+}
+
+type Job struct {
+	ID        int32     `json:"id" binding:"required"`
+	CatName   string    `json:"catName" binding:"required"`
+	Mood      string    `json:"mood" binding:"required"`
+	PhotoKey  string    `json:"photoKey" binding:"required"`
+	Status    string    `json:"status" binding:"required"`
+	CreatedAt time.Time `json:"createdAt" binding:"required"`
+}
+
+// @Summary List your recent mood edits
+// @ID moodHistory
+// @Tags neurocats
+// @Param Authorization header string true "Bearer token"
+// @Success 200 {array} Job
+// @Router /api/v1/neurocats/jobs [get]
+func (h handler) history(c *gin.Context) {
+	rows, err := h.queries.ListMoodJobs(c.Request.Context(), c.GetInt32("user_id"))
+	if err != nil {
+		e.InternalError(c, "failed to load mood jobs")
+		return
+	}
+	jobs := make([]Job, 0, len(rows))
+	for _, row := range rows {
+		jobs = append(jobs, Job{row.ID, row.CatName, row.Mood, row.PhotoKey, row.Status, row.CreatedAt.Time})
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(http.StatusOK, jobs)
+}
+
+// @Summary Download your generated photo
+// @ID moodImage
+// @Tags neurocats
+// @Param Authorization header string true "Bearer token"
+// @Param id path int true "Job ID"
+// @Produce image/jpeg
+// @Success 200 {file} binary
+// @Router /api/v1/neurocats/jobs/{id}/image [get]
+func (h handler) image(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
+	if err != nil || id < 1 {
+		e.BadRequest(c, "invalid job id")
+		return
+	}
+	image, err := h.queries.GetMoodImage(c.Request.Context(), db.GetMoodImageParams{
+		ID: int32(id), UserID: c.GetInt32("user_id"),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		e.NotFound(c, "image not found")
+		return
+	}
+	if err != nil {
+		e.InternalError(c, "failed to load image")
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Data(http.StatusOK, "image/jpeg", image)
+}
