@@ -80,9 +80,10 @@ func TestMoodQueue(t *testing.T) {
 		INSERT INTO sessions (user_id, token, expires_at) SELECT user_id, user_name, now()+interval '1 hour'
 		FROM users WHERE user_name IN ('mood-owner','mood-other');
 		WITH cat AS (INSERT INTO cats (user_id,name,birth_date,breed,weight,habits,description)
-		SELECT user_id,'Cat',current_date,'',1,'','' FROM users WHERE user_name='mood-owner' RETURNING user_id,cat_id)
+		SELECT user_id,user_name,current_date,'',1,'','' FROM users WHERE user_name IN ('mood-owner','mood-other')
+		RETURNING user_id,cat_id,name)
 		INSERT INTO files (user_id,cat_id,key,url,width,height,size,type)
-		SELECT user_id,cat_id,'test-photo','',1,1,1,'image/jpeg' FROM cat;`)
+		SELECT user_id,cat_id,name||'-photo','',1,1,1,'image/jpeg' FROM cat;`)
 	r := gin.New()
 	Register(r.Group(""), db.New(tx), "worker")
 	call := func(method, path, token, lease, body string, want int) string {
@@ -97,35 +98,43 @@ func TestMoodQueue(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	status := func(want string) {
+	status := func(state string, queued int) {
 		t.Helper()
-		if got := call("GET", "/status", "", "", "", 200); got != `{"status":"`+want+`"}` {
+		want := fmt.Sprintf(`{"status":%q,"queuedCount":%d}`, state, queued)
+		if got := call("GET", "/status", "", "", "", 200); got != want {
 			t.Fatalf("status %s, want %s", got, want)
 		}
 	}
-	claim := func() string {
+	claim := func(photoKey string) string {
 		t.Helper()
 		body := call("POST", "/worker/poll?ready=true", "worker", "", "", 200)
 		var job db.ClaimMoodJobRow
-		if json.Unmarshal([]byte(body), &job) != nil || job.Lease == "" || job.Mood != "happy" || job.PhotoKey != "test-photo" {
+		if json.Unmarshal([]byte(body), &job) != nil || job.Lease == "" || job.Mood != "happy" || job.PhotoKey != photoKey {
 			t.Fatal(body)
 		}
 		return job.Lease
 	}
-	status("offline")
-	const request = `{"mood":"happy","photoKey":"test-photo"}`
+	status("offline", 0)
+	call("POST", "/worker/poll", "worker", "", "", 204)
+	status("gpu_unavailable", 0)
+	const request = `{"mood":"happy","photoKey":"mood-owner-photo"}`
 	call("POST", "/jobs", "mood-other", "", request, 404)
 	call("POST", "/jobs", "mood-owner", "", request, 202)
+	status("gpu_unavailable", 1)
 	exec("SAVEPOINT duplicate")
 	call("POST", "/jobs", "mood-owner", "", request, 409)
 	exec("ROLLBACK TO duplicate")
-	call("POST", "/worker/poll", "worker", "", "", 204)
-	status("busy")
-	stale := claim()
-	status("busy")
+	stale := claim("mood-owner-photo")
+	status("busy", 0)
+	call("POST", "/jobs", "mood-other", "", `{"mood":"happy","photoKey":"mood-other-photo"}`, 202)
+	status("busy", 1)
+	exec("UPDATE mood_worker SET seen_at=now()-interval '36 seconds'")
+	status("offline", 1)
 	call("POST", "/worker/poll", "worker", stale, "", 204)
+	status("busy", 1)
 	exec("UPDATE mood_jobs SET expires_at=now()-interval '1 second'")
-	current := claim()
+	status("ready", 2)
+	current := claim("mood-owner-photo")
 	call("POST", "/worker/fail", "worker", stale, "", 409)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 4)), nil); err != nil {
@@ -133,10 +142,11 @@ func TestMoodQueue(t *testing.T) {
 	}
 	call("POST", "/worker/result", "worker", current, buf.String(), 204)
 	call("POST", "/worker/result", "worker", current, buf.String(), 409)
-	call("POST", "/worker/poll?ready=true", "worker", "", "", 204)
-	status("ready")
+	status("ready", 1)
+	call("POST", "/worker/fail", "worker", claim("mood-other-photo"), "", 204)
+	status("ready", 0)
 	exec("UPDATE mood_worker SET seen_at=now()-interval '36 seconds'")
-	status("offline")
+	status("offline", 0)
 	var jobs []Job
 	body := call("GET", "/jobs", "mood-owner", "", "", 200)
 	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != 1 || jobs[0].Status != "done" {
@@ -150,13 +160,14 @@ func TestMoodQueue(t *testing.T) {
 
 	call("POST", "/jobs", "mood-owner", "", request, 202)
 	for range 3 {
-		claim()
+		claim("mood-owner-photo")
 		exec("UPDATE mood_jobs SET expires_at=now()-interval '1 second' WHERE status='running'")
 	}
+	status("ready", 0)
 	call("POST", "/worker/poll?ready=true", "worker", "", "", 204)
 	for range 11 {
 		call("POST", "/jobs", "mood-owner", "", request, 202)
-		call("POST", "/worker/fail", "worker", claim(), "", 204)
+		call("POST", "/worker/fail", "worker", claim("mood-owner-photo"), "", 204)
 	}
 	body = call("GET", "/jobs", "mood-owner", "", "", 200)
 	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != 12 || jobs[11].Status != "failed" {

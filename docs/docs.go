@@ -720,7 +720,7 @@ const docTemplate = `{
                 "tags": [
                     "neurocats"
                 ],
-                "summary": "Get mood generator availability",
+                "summary": "Get mood generator availability and queue length",
                 "operationId": "moodWorkerStatus",
                 "responses": {
                     "200": {
@@ -1509,11 +1509,23 @@ const docTemplate = `{
         "internal_api_neurocats.WorkerStatus": {
             "type": "object",
             "required": [
+                "queuedCount",
                 "status"
             ],
             "properties": {
+                "queuedCount": {
+                    "description": "Number of waiting jobs, excluding the job currently running.",
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "offline",
+                        "ready",
+                        "busy",
+                        "gpu_unavailable"
+                    ]
                 }
             }
         },

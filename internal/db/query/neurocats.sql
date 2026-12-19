@@ -24,8 +24,18 @@ WHERE j.user_id = $1 ORDER BY j.id DESC;
 SELECT result FROM mood_jobs WHERE id = $1 AND user_id = $2 AND status = 'done';
 
 -- name: MoodWorkerStatus :one
-SELECT COALESCE((SELECT CASE WHEN ready THEN 'ready' ELSE 'busy' END FROM mood_worker
-    WHERE seen_at > now() - interval '35 seconds'), 'offline')::text AS status;
+SELECT (CASE
+    WHEN worker.seen_at IS NULL THEN 'offline'
+    WHEN jobs.running > 0 THEN 'busy'
+    WHEN worker.ready THEN 'ready'
+    ELSE 'gpu_unavailable'
+END)::text AS status, jobs.queued_count
+FROM (
+    SELECT count(*) FILTER (WHERE status = 'queued' OR (expires_at <= now() AND attempts < 3)) AS queued_count,
+           count(*) FILTER (WHERE status = 'running' AND expires_at > now()) AS running
+    FROM mood_jobs WHERE status IN ('queued', 'running')
+) AS jobs
+LEFT JOIN mood_worker AS worker ON worker.seen_at > now() - interval '35 seconds';
 
 -- name: MoodHeartbeat :exec
 INSERT INTO mood_worker (ready) VALUES ($1)
@@ -44,14 +54,18 @@ WITH next_job AS (
         expires_at = now() + interval '90 seconds', attempts = attempts + 1
     WHERE id = (SELECT id FROM next_job)
     RETURNING file_id, mood, lease
-), busy AS (
-    UPDATE mood_worker SET ready = FALSE WHERE EXISTS (SELECT 1 FROM claimed)
 )
 SELECT claimed.mood, claimed.lease, files.key AS photo_key FROM claimed JOIN files ON files.id = claimed.file_id;
 
--- name: RenewMoodLease :execrows
-UPDATE mood_jobs SET expires_at = now() + interval '90 seconds'
-WHERE status = 'running' AND lease = $1 AND expires_at > now();
+-- name: RenewMoodLease :one
+WITH renewed AS (
+    UPDATE mood_jobs SET expires_at = now() + interval '90 seconds'
+    WHERE status = 'running' AND lease = $1 AND expires_at > now()
+    RETURNING 1
+), heartbeat AS (
+    UPDATE mood_worker SET seen_at = now() WHERE EXISTS (SELECT 1 FROM renewed)
+)
+SELECT count(*) FROM renewed;
 
 -- name: FinishMoodJob :execrows
 UPDATE mood_jobs SET status = $1, result = $2, lease = '', expires_at = NULL

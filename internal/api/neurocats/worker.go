@@ -27,14 +27,14 @@ func workerAuth(token string) gin.HandlerFunc {
 func (h handler) poll(c *gin.Context) {
 	ctx := c.Request.Context()
 	lease := c.GetHeader("X-Job-Lease")
-	ready := lease == "" && c.Query("ready") == "true"
-	if err := h.queries.MoodHeartbeat(ctx, ready); err != nil {
-		e.InternalError(c, "failed to record heartbeat")
-		return
-	}
 	if lease != "" {
 		n, err := h.queries.RenewMoodLease(ctx, lease)
 		leaseResponse(c, n, err)
+		return
+	}
+	ready := c.Query("ready") == "true"
+	if err := h.queries.MoodHeartbeat(ctx, ready); err != nil {
+		e.InternalError(c, "failed to record heartbeat")
 		return
 	}
 	if err := h.queries.RecoverMoodJobs(ctx); err != nil {

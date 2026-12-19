@@ -31,22 +31,24 @@ func Register(group *gin.RouterGroup, queries *db.Queries, token string) {
 }
 
 type WorkerStatus struct {
-	Status string `json:"status" binding:"required"`
+	Status string `json:"status" binding:"required" enums:"offline,ready,busy,gpu_unavailable"`
+	// Number of waiting jobs, excluding the job currently running.
+	QueuedCount int64 `json:"queuedCount" binding:"required" minimum:"0"`
 }
 
-// @Summary Get mood generator availability
+// @Summary Get mood generator availability and queue length
 // @ID moodWorkerStatus
 // @Tags neurocats
 // @Success 200 {object} WorkerStatus
 // @Router /api/v1/neurocats/status [get]
 func (h handler) status(c *gin.Context) {
-	status, err := h.queries.MoodWorkerStatus(c.Request.Context())
+	row, err := h.queries.MoodWorkerStatus(c.Request.Context())
 	if err != nil {
 		e.InternalError(c, "failed to check worker")
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, WorkerStatus{status})
+	c.JSON(http.StatusOK, WorkerStatus{Status: row.Status, QueuedCount: row.QueuedCount})
 }
 
 type MoodRequest struct {

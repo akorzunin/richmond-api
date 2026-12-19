@@ -151,9 +151,19 @@ definitions:
     type: object
   internal_api_neurocats.WorkerStatus:
     properties:
+      queuedCount:
+        description: Number of waiting jobs, excluding the job currently running.
+        minimum: 0
+        type: integer
       status:
+        enum:
+        - offline
+        - ready
+        - busy
+        - gpu_unavailable
         type: string
     required:
+    - queuedCount
     - status
     type: object
   internal_api_post.ListPostsResponse:
@@ -743,7 +753,7 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/internal_api_neurocats.WorkerStatus'
-      summary: Get mood generator availability
+      summary: Get mood generator availability and queue length
       tags:
       - neurocats
   /api/v1/post/{id}:

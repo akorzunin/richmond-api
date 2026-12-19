@@ -19,8 +19,6 @@ WITH next_job AS (
         expires_at = now() + interval '90 seconds', attempts = attempts + 1
     WHERE id = (SELECT id FROM next_job)
     RETURNING file_id, mood, lease
-), busy AS (
-    UPDATE mood_worker SET ready = FALSE WHERE EXISTS (SELECT 1 FROM claimed)
 )
 SELECT claimed.mood, claimed.lease, files.key AS photo_key FROM claimed JOIN files ON files.id = claimed.file_id
 `
@@ -157,15 +155,30 @@ func (q *Queries) MoodHeartbeat(ctx context.Context, ready bool) error {
 }
 
 const moodWorkerStatus = `-- name: MoodWorkerStatus :one
-SELECT COALESCE((SELECT CASE WHEN ready THEN 'ready' ELSE 'busy' END FROM mood_worker
-    WHERE seen_at > now() - interval '35 seconds'), 'offline')::text AS status
+SELECT (CASE
+    WHEN worker.seen_at IS NULL THEN 'offline'
+    WHEN jobs.running > 0 THEN 'busy'
+    WHEN worker.ready THEN 'ready'
+    ELSE 'gpu_unavailable'
+END)::text AS status, jobs.queued_count
+FROM (
+    SELECT count(*) FILTER (WHERE status = 'queued' OR (expires_at <= now() AND attempts < 3)) AS queued_count,
+           count(*) FILTER (WHERE status = 'running' AND expires_at > now()) AS running
+    FROM mood_jobs WHERE status IN ('queued', 'running')
+) AS jobs
+LEFT JOIN mood_worker AS worker ON worker.seen_at > now() - interval '35 seconds'
 `
 
-func (q *Queries) MoodWorkerStatus(ctx context.Context) (string, error) {
+type MoodWorkerStatusRow struct {
+	Status      string `json:"status"`
+	QueuedCount int64  `json:"queued_count"`
+}
+
+func (q *Queries) MoodWorkerStatus(ctx context.Context) (MoodWorkerStatusRow, error) {
 	row := q.db.QueryRow(ctx, moodWorkerStatus)
-	var status string
-	err := row.Scan(&status)
-	return status, err
+	var i MoodWorkerStatusRow
+	err := row.Scan(&i.Status, &i.QueuedCount)
+	return i, err
 }
 
 const recoverMoodJobs = `-- name: RecoverMoodJobs :exec
@@ -179,15 +192,20 @@ func (q *Queries) RecoverMoodJobs(ctx context.Context) error {
 	return err
 }
 
-const renewMoodLease = `-- name: RenewMoodLease :execrows
-UPDATE mood_jobs SET expires_at = now() + interval '90 seconds'
-WHERE status = 'running' AND lease = $1 AND expires_at > now()
+const renewMoodLease = `-- name: RenewMoodLease :one
+WITH renewed AS (
+    UPDATE mood_jobs SET expires_at = now() + interval '90 seconds'
+    WHERE status = 'running' AND lease = $1 AND expires_at > now()
+    RETURNING 1
+), heartbeat AS (
+    UPDATE mood_worker SET seen_at = now() WHERE EXISTS (SELECT 1 FROM renewed)
+)
+SELECT count(*) FROM renewed
 `
 
 func (q *Queries) RenewMoodLease(ctx context.Context, lease string) (int64, error) {
-	result, err := q.db.Exec(ctx, renewMoodLease, lease)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, renewMoodLease, lease)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
