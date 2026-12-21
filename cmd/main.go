@@ -75,7 +75,7 @@ func main() {
 	// File API
 	r.GET("/api/v1/file/*key", fileHandler.Download)
 
-	neurocats.Register(r.Group("/api/v1/neurocats"), queries, os.Getenv("AI_WORKER_TOKEN"))
+	neurocats.Register(r.Group("/api/v1/neurocats"), pool, os.Getenv("AI_WORKER_TOKEN"))
 
 	// Cat API
 	catGroup := r.Group("/api/v1/cat")

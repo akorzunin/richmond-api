@@ -36,6 +36,17 @@ func (q *Queries) ClaimMoodJob(ctx context.Context) (ClaimMoodJobRow, error) {
 	return i, err
 }
 
+const countActiveMoodJobs = `-- name: CountActiveMoodJobs :one
+SELECT count(*) FROM mood_jobs WHERE user_id = $1 AND status IN ('queued', 'running')
+`
+
+func (q *Queries) CountActiveMoodJobs(ctx context.Context, userID int32) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveMoodJobs, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const enqueueMood = `-- name: EnqueueMood :one
 WITH inserted AS (
     INSERT INTO mood_jobs (user_id, file_id, mood)
@@ -47,7 +58,7 @@ WITH inserted AS (
 ), pruned AS (
     DELETE FROM mood_jobs WHERE id IN (
         SELECT id FROM mood_jobs WHERE user_id = (SELECT user_id FROM inserted)
-        ORDER BY id DESC OFFSET 11
+        ORDER BY (status IN ('queued', 'running')) DESC, id DESC OFFSET 11
     )
 )
 SELECT id FROM inserted
@@ -142,6 +153,17 @@ func (q *Queries) ListMoodJobs(ctx context.Context, userID int32) ([]ListMoodJob
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockMoodOwner = `-- name: LockMoodOwner :one
+SELECT user_id FROM users WHERE user_id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockMoodOwner(ctx context.Context, userID int32) (int32, error) {
+	row := q.db.QueryRow(ctx, lockMoodOwner, userID)
+	var user_id int32
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const moodHeartbeat = `-- name: MoodHeartbeat :exec

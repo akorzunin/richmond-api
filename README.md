@@ -29,9 +29,9 @@ AUTH_USER=admin AUTH_PASS=admin docker compose -f ./deploy/compose.yaml up -d ru
 
 ### Neurocats
 
-Apply migration `010_neurocats.sql` with the other migrations. Generate a separate `AI_WORKER_TOKEN` (`openssl rand -hex 32`) and set it in the API process and the `../richmond-ai` worker's `.env`. For Workstation, set the `AI_WORKER_TOKEN` secret in the `main` GitHub environment and deploy. Without it the worker routes reject all requests. Never put this secret in the SPA.
+Apply migrations `010_neurocats.sql` and `011_neurocats_queue_limit.sql` with the other migrations. Generate a separate `AI_WORKER_TOKEN` (`openssl rand -hex 32`) and set it in the API process and the `../richmond-ai` worker's `.env`. For Workstation, set the `AI_WORKER_TOKEN` secret in the `main` GitHub environment and deploy. Without it the worker routes reject all requests. Never put this secret in the SPA.
 
-The worker polls `/api/v1/neurocats/worker/poll` over HTTPS. Only the owning account can enqueue gallery photos or retrieve results. One active job per account; the 12 latest jobs include private JPEGs (up to 1 MiB each) in PostgreSQL. Removing a source photo removes its jobs. To run the queue integration test, set `MOOD_TEST_DATABASE_URL` to a migrated disposable database and run `go test ./internal/api/neurocats`.
+The worker polls `/api/v1/neurocats/worker/poll` over HTTPS. Only the owning account can enqueue gallery photos or retrieve results. Each account can have up to three queued or running jobs, regardless of worker availability. History keeps all active jobs and the most recent finished jobs, up to 12 total. Private JPEGs (up to 1 MiB each) live in PostgreSQL. Removing a source photo removes its jobs. To run the queue integration test, set `MOOD_TEST_DATABASE_URL` to a migrated disposable database and run `go test ./internal/api/neurocats`.
 
 ### Backfill image variants
 

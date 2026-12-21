@@ -74,7 +74,6 @@ func TestMoodQueue(t *testing.T) {
 		}
 	}
 	exec(`CREATE TEMP TABLE mood_jobs (LIKE mood_jobs INCLUDING ALL);
-		ALTER INDEX pg_temp.mood_jobs_user_id_idx RENAME TO mood_jobs_active;
 		CREATE TEMP TABLE mood_worker (LIKE mood_worker INCLUDING ALL);
 		INSERT INTO users (user_name, user_pass) VALUES ('mood-owner','-'),('mood-other','-');
 		INSERT INTO sessions (user_id, token, expires_at) SELECT user_id, user_name, now()+interval '1 hour'
@@ -85,7 +84,7 @@ func TestMoodQueue(t *testing.T) {
 		INSERT INTO files (user_id,cat_id,key,url,width,height,size,type)
 		SELECT user_id,cat_id,name||'-photo','',1,1,1,'image/jpeg' FROM cat;`)
 	r := gin.New()
-	Register(r.Group(""), db.New(tx), "worker")
+	Register(r.Group(""), tx, "worker")
 	call := func(method, path, token, lease, body string, want int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
@@ -100,7 +99,7 @@ func TestMoodQueue(t *testing.T) {
 	}
 	status := func(state string, queued int) {
 		t.Helper()
-		want := fmt.Sprintf(`{"status":%q,"queuedCount":%d}`, state, queued)
+		want := fmt.Sprintf(`{"status":%q,"queuedCount":%d,"activeLimit":%d}`, state, queued, activeLimit)
 		if got := call("GET", "/status", "", "", "", 200); got != want {
 			t.Fatalf("status %s, want %s", got, want)
 		}
@@ -115,25 +114,28 @@ func TestMoodQueue(t *testing.T) {
 		return job.Lease
 	}
 	status("offline", 0)
-	call("POST", "/worker/poll", "worker", "", "", 204)
-	status("gpu_unavailable", 0)
 	const request = `{"mood":"happy","photoKey":"mood-owner-photo"}`
 	call("POST", "/jobs", "mood-other", "", request, 404)
+	for range activeLimit - 1 {
+		call("POST", "/jobs", "mood-owner", "", request, 202)
+	}
+	status("offline", activeLimit-1)
+	call("POST", "/worker/poll", "worker", "", "", 204)
+	status("gpu_unavailable", activeLimit-1)
 	call("POST", "/jobs", "mood-owner", "", request, 202)
-	status("gpu_unavailable", 1)
-	exec("SAVEPOINT duplicate")
+	status("gpu_unavailable", activeLimit)
 	call("POST", "/jobs", "mood-owner", "", request, 409)
-	exec("ROLLBACK TO duplicate")
 	stale := claim("mood-owner-photo")
-	status("busy", 0)
+	status("busy", activeLimit-1)
+	call("POST", "/jobs", "mood-owner", "", request, 409)
 	call("POST", "/jobs", "mood-other", "", `{"mood":"happy","photoKey":"mood-other-photo"}`, 202)
-	status("busy", 1)
+	status("busy", activeLimit)
 	exec("UPDATE mood_worker SET seen_at=now()-interval '36 seconds'")
-	status("offline", 1)
+	status("offline", activeLimit)
 	call("POST", "/worker/poll", "worker", stale, "", 204)
-	status("busy", 1)
+	status("busy", activeLimit)
 	exec("UPDATE mood_jobs SET expires_at=now()-interval '1 second'")
-	status("ready", 2)
+	status("ready", activeLimit+1)
 	current := claim("mood-owner-photo")
 	call("POST", "/worker/fail", "worker", stale, "", 409)
 	var buf bytes.Buffer
@@ -142,17 +144,22 @@ func TestMoodQueue(t *testing.T) {
 	}
 	call("POST", "/worker/result", "worker", current, buf.String(), 204)
 	call("POST", "/worker/result", "worker", current, buf.String(), 409)
-	status("ready", 1)
+	status("ready", activeLimit)
+	call("POST", "/jobs", "mood-owner", "", request, 202)
+	for range activeLimit - 1 {
+		call("POST", "/worker/fail", "worker", claim("mood-owner-photo"), "", 204)
+	}
 	call("POST", "/worker/fail", "worker", claim("mood-other-photo"), "", 204)
+	call("POST", "/worker/fail", "worker", claim("mood-owner-photo"), "", 204)
 	status("ready", 0)
 	exec("UPDATE mood_worker SET seen_at=now()-interval '36 seconds'")
 	status("offline", 0)
 	var jobs []Job
 	body := call("GET", "/jobs", "mood-owner", "", "", 200)
-	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != 1 || jobs[0].Status != "done" {
+	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != activeLimit+1 || jobs[activeLimit].Status != "done" {
 		t.Fatal(body)
 	}
-	path := fmt.Sprintf("/jobs/%d/image", jobs[0].ID)
+	path := fmt.Sprintf("/jobs/%d/image", jobs[activeLimit].ID)
 	call("GET", path, "mood-other", "", "", 404)
 	if got := call("GET", path, "mood-owner", "", "", 200); got != buf.String() {
 		t.Fatal("wrong image")
@@ -165,12 +172,14 @@ func TestMoodQueue(t *testing.T) {
 	}
 	status("ready", 0)
 	call("POST", "/worker/poll?ready=true", "worker", "", "", 204)
-	for range 11 {
+	call("POST", "/jobs", "mood-owner", "", request, 202)
+	claim("mood-owner-photo") // Hold this job open while newer jobs are pruned.
+	for range 12 {
 		call("POST", "/jobs", "mood-owner", "", request, 202)
 		call("POST", "/worker/fail", "worker", claim("mood-owner-photo"), "", 204)
 	}
 	body = call("GET", "/jobs", "mood-owner", "", "", 200)
-	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != 12 || jobs[11].Status != "failed" {
+	if json.Unmarshal([]byte(body), &jobs) != nil || len(jobs) != 12 || jobs[11].Status != "running" {
 		t.Fatal(body)
 	}
 	call("GET", path, "mood-owner", "", "", 404)

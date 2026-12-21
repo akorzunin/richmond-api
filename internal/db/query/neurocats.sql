@@ -1,3 +1,9 @@
+-- name: LockMoodOwner :one
+SELECT user_id FROM users WHERE user_id = $1 FOR NO KEY UPDATE;
+
+-- name: CountActiveMoodJobs :one
+SELECT count(*) FROM mood_jobs WHERE user_id = $1 AND status IN ('queued', 'running');
+
 -- name: EnqueueMood :one
 WITH inserted AS (
     INSERT INTO mood_jobs (user_id, file_id, mood)
@@ -9,7 +15,7 @@ WITH inserted AS (
 ), pruned AS (
     DELETE FROM mood_jobs WHERE id IN (
         SELECT id FROM mood_jobs WHERE user_id = (SELECT user_id FROM inserted)
-        ORDER BY id DESC OFFSET 11
+        ORDER BY (status IN ('queued', 'running')) DESC, id DESC OFFSET 11
     )
 )
 SELECT id FROM inserted;

@@ -1509,10 +1509,16 @@ const docTemplate = `{
         "internal_api_neurocats.WorkerStatus": {
             "type": "object",
             "required": [
+                "activeLimit",
                 "queuedCount",
                 "status"
             ],
             "properties": {
+                "activeLimit": {
+                    "description": "Maximum number of queued or running jobs per account.",
+                    "type": "integer",
+                    "minimum": 1
+                },
                 "queuedCount": {
                     "description": "Number of waiting jobs, excluding the job currently running.",
                     "type": "integer",

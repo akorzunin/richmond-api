@@ -151,6 +151,10 @@ definitions:
     type: object
   internal_api_neurocats.WorkerStatus:
     properties:
+      activeLimit:
+        description: Maximum number of queued or running jobs per account.
+        minimum: 1
+        type: integer
       queuedCount:
         description: Number of waiting jobs, excluding the job currently running.
         minimum: 0
@@ -163,6 +167,7 @@ definitions:
         - gpu_unavailable
         type: string
     required:
+    - activeLimit
     - queuedCount
     - status
     type: object

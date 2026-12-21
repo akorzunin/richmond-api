@@ -1,6 +1,7 @@
 package neurocats
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -8,19 +9,30 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"richmond-api/internal/api/auth"
 	e "richmond-api/internal/api/errors"
 	"richmond-api/internal/db"
 )
 
-type handler struct{ queries *db.Queries }
+const activeLimit = 3
 
-func Register(group *gin.RouterGroup, queries *db.Queries, token string) {
-	h := handler{queries}
+var errQueueFull = errors.New("active generation limit reached")
+
+type queueDB interface {
+	db.DBTX
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+type handler struct {
+	queries *db.Queries
+	conn    queueDB
+}
+
+func Register(group *gin.RouterGroup, conn queueDB, token string) {
+	h := handler{queries: db.New(conn), conn: conn}
 	group.GET("/status", h.status)
-	jobs := group.Group("/jobs", auth.Middleware(queries))
+	jobs := group.Group("/jobs", auth.Middleware(h.queries))
 	jobs.POST("", h.enqueue)
 	jobs.GET("", h.history)
 	jobs.GET("/:id/image", h.image)
@@ -34,6 +46,8 @@ type WorkerStatus struct {
 	Status string `json:"status" binding:"required" enums:"offline,ready,busy,gpu_unavailable"`
 	// Number of waiting jobs, excluding the job currently running.
 	QueuedCount int64 `json:"queuedCount" binding:"required" minimum:"0"`
+	// Maximum number of queued or running jobs per account.
+	ActiveLimit int `json:"activeLimit" binding:"required" minimum:"1"`
 }
 
 // @Summary Get mood generator availability and queue length
@@ -48,7 +62,7 @@ func (h handler) status(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, WorkerStatus{Status: row.Status, QueuedCount: row.QueuedCount})
+	c.JSON(http.StatusOK, WorkerStatus{Status: row.Status, QueuedCount: row.QueuedCount, ActiveLimit: activeLimit})
 }
 
 type MoodRequest struct {
@@ -72,15 +86,29 @@ func (h handler) enqueue(c *gin.Context) {
 		e.BadRequest(c, "invalid photo or mood")
 		return
 	}
-	_, err := h.queries.EnqueueMood(c.Request.Context(), db.EnqueueMoodParams{
-		UserID: c.GetInt32("user_id"), PhotoKey: req.PhotoKey, Mood: req.Mood,
+	ctx := c.Request.Context()
+	userID := c.GetInt32("user_id")
+	err := pgx.BeginFunc(ctx, h.conn, func(tx pgx.Tx) error {
+		q := h.queries.WithTx(tx)
+		// Serialize enqueues for this account so concurrent requests see each other's inserts.
+		if _, err := q.LockMoodOwner(ctx, userID); err != nil {
+			return err
+		}
+		count, err := q.CountActiveMoodJobs(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if count >= activeLimit {
+			return errQueueFull
+		}
+		_, err = q.EnqueueMood(ctx, db.EnqueueMoodParams{UserID: userID, PhotoKey: req.PhotoKey, Mood: req.Mood})
+		return err
 	})
-	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		e.NotFound(c, "cat photo not found")
-	case errors.As(err, &pgErr) && pgErr.ConstraintName == "mood_jobs_active":
-		e.Conflict(c, "a generation is already in progress")
+	case errors.Is(err, errQueueFull):
+		e.Conflict(c, errQueueFull.Error())
 	case err != nil:
 		e.InternalError(c, "failed to enqueue mood")
 	default:
